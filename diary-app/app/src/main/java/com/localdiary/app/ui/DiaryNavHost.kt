@@ -1,0 +1,96 @@
+package com.localdiary.app.ui
+
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalResources
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.localdiary.app.ui.editor.ReadScreen
+import com.localdiary.app.ui.editor.WriteScreen
+import com.localdiary.app.ui.home.HomeScreen
+import kotlinx.coroutines.flow.collectLatest
+import java.time.LocalDate
+import java.util.UUID
+
+/** 화면 경로(설계 4.5). */
+object Routes {
+    const val UID = "uid"
+    const val NEW_DATE = "newDate"
+
+    const val HOME = "home"
+    const val READ = "read/{$UID}"
+    const val WRITE = "write/{$UID}?$NEW_DATE={$NEW_DATE}"
+
+    fun read(uid: String) = "read/$uid"
+
+    fun edit(uid: String) = "write/$uid"
+
+    /** 새 일기의 uid는 화면을 열기 전에 만든다. 화면이 되살아나도 같은 글을 찾을 수 있다. */
+    fun writeNew(date: LocalDate) = "write/${UUID.randomUUID()}?$NEW_DATE=$date"
+}
+
+@Composable
+fun DiaryNavHost(notices: Notices) {
+    val nav = rememberNavController()
+    val snackbar = remember { SnackbarHostState() }
+    ShowNotices(notices, snackbar)
+
+    val uid = navArgument(Routes.UID) { type = NavType.StringType }
+    val newDate = navArgument(Routes.NEW_DATE) {
+        type = NavType.StringType
+        nullable = true
+    }
+    NavHost(nav, startDestination = Routes.HOME) {
+        composable(Routes.HOME) { here ->
+            HomeScreen(
+                snackbar = snackbar,
+                onWrite = { date -> nav.goFrom(here, Routes.writeNew(date)) },
+                onRead = { nav.goFrom(here, Routes.read(it)) },
+            )
+        }
+        composable(Routes.READ, listOf(uid)) { here ->
+            ReadScreen(
+                snackbar = snackbar,
+                onEdit = { nav.goFrom(here, Routes.edit(it)) },
+                onClose = { nav.close(here) },
+            )
+        }
+        composable(Routes.WRITE, listOf(uid, newDate)) { here ->
+            WriteScreen(snackbar = snackbar, onClose = { nav.close(here) })
+        }
+    }
+}
+
+/** 새 안내가 오면 보이던 안내를 바로 바꾼다. 같은 안내가 여러 번 쌓여 오래 남지 않는다. */
+@Composable
+private fun ShowNotices(notices: Notices, snackbar: SnackbarHostState) {
+    val resources = LocalResources.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(notices, lifecycle, resources) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            notices.flow.collectLatest { notice ->
+                snackbar.showSnackbar(NoticeVisuals(resources.getString(notice.text), notice.isError))
+            }
+        }
+    }
+}
+
+// 사라지는 중인 화면에서 한 번 더 눌러도 화면이 두 개 열리거나 두 개 닫히지 않게 한다.
+
+private fun NavHostController.goFrom(here: NavBackStackEntry, route: String) {
+    if (currentBackStackEntry?.id == here.id) navigate(route)
+}
+
+private fun NavHostController.close(here: NavBackStackEntry) {
+    if (currentBackStackEntry?.id == here.id) popBackStack()
+}

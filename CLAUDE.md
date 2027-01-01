@@ -18,3 +18,4 @@
 | 2027-01-01 | 변경이 있을 때마다 올리도록 바꾸고 README 갱신 규칙 추가 | diary-app-orchestrator, CLAUDE.md | 사용자 요청 |
 | 2027-01-01 | 바로 입력·휴지통 규칙과 QA 항목 추가, 기능 순서의 기준을 설계 문서로 통일 | diary-app-conventions, diary-app-orchestrator | 사용자가 승인한 R14~R18 |
 | 2027-01-01 | 삼성 폰의 "보안 위험 자동 차단" 안내 추가 | android-build | 실제로 쓰는 폰의 설치가 막힐 수 있음 |
+| 2027-01-01 | `build.sh`가 테스트를 매번 다시 실행하고 개수를 표시 | android-build | Gradle이 이전 결과를 재사용해 다시 확인한 것처럼 보였음 |

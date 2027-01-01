@@ -1,0 +1,145 @@
+package com.localdiary.app.data
+
+import android.content.Context
+import androidx.room.ColumnInfo
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.TypeConverter
+import androidx.room.TypeConverters
+import androidx.room.Update
+import androidx.room.Upsert
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import kotlinx.coroutines.flow.Flow
+import java.time.LocalDate
+
+/** 지운 일기가 휴지통에 머무는 날 수. */
+const val TRASH_DAYS = 30
+
+/** 저장된 일기. */
+@Entity(tableName = "entries", indices = [Index("uid", unique = true), Index("date", "createdAt")])
+data class Entry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** 바뀌지 않는 UUID. 백업을 합칠 때 같은 일기인지 판단한다. */
+    val uid: String,
+    /** 사용자가 고른 날짜. 시각에서 계산하지 않는다. */
+    val date: LocalDate,
+    val content: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    /** 휴지통에 남은 날. 비어 있으면 지우지 않은 일기다. */
+    val trashDaysLeft: Int? = null,
+    /** 지금 내용이 백업 파일에 들어 있는지. */
+    @ColumnInfo(defaultValue = "0") val backedUp: Boolean = false,
+)
+
+/** 쓰는 중인 글의 임시 저장. 본문은 정리하지 않고 쓰던 그대로 둔다. */
+@Entity(tableName = "drafts")
+data class Draft(
+    /** 저장될 일기의 uid. entries에 같은 uid가 있으면 수정, 없으면 새 일기다. */
+    @PrimaryKey val uid: String,
+    val date: LocalDate,
+    val content: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Dao
+interface EntryDao {
+    @Query("SELECT * FROM entries WHERE trashDaysLeft IS NULL AND date = :date ORDER BY createdAt ASC, id ASC")
+    fun watchDate(date: LocalDate): Flow<List<Entry>>
+
+    @Query("SELECT * FROM entries WHERE trashDaysLeft IS NULL AND uid = :uid")
+    fun watch(uid: String): Flow<Entry?>
+
+    /** 휴지통의 일기도 찾는다. */
+    @Query("SELECT * FROM entries WHERE uid = :uid")
+    suspend fun find(uid: String): Entry?
+
+    @Insert
+    suspend fun insert(entry: Entry)
+
+    @Update
+    suspend fun update(entry: Entry)
+
+    @Query("UPDATE entries SET trashDaysLeft = $TRASH_DAYS WHERE trashDaysLeft IS NULL AND uid = :uid")
+    suspend fun moveToTrash(uid: String)
+}
+
+@Dao
+interface DraftDao {
+    @Query("SELECT * FROM drafts WHERE uid = :uid")
+    suspend fun find(uid: String): Draft?
+
+    @Query("SELECT * FROM drafts ORDER BY createdAt ASC")
+    suspend fun all(): List<Draft>
+
+    @Upsert
+    suspend fun put(draft: Draft)
+
+    @Query("DELETE FROM drafts WHERE uid = :uid")
+    suspend fun delete(uid: String)
+}
+
+class DateConverter {
+    @TypeConverter
+    fun toText(date: LocalDate): String = date.toString()
+
+    @TypeConverter
+    fun toDate(text: String): LocalDate = LocalDate.parse(text)
+}
+
+@Database(entities = [Entry::class, Draft::class], version = 1, exportSchema = true)
+@TypeConverters(DateConverter::class)
+abstract class DiaryDatabase : RoomDatabase() {
+    abstract fun entries(): EntryDao
+    abstract fun drafts(): DraftDao
+
+    companion object {
+        const val FILE_NAME = "diary.db"
+
+        fun open(context: Context): DiaryDatabase =
+            Room.databaseBuilder(context, DiaryDatabase::class.java, FILE_NAME)
+                .openHelperFactory(KeepDamagedFileFactory())
+                .build()
+    }
+}
+
+/**
+ * Room은 DB 파일이 손상되면 파일을 지우고 오류 없이 빈 DB를 연다. 일기가 모두 사라지는 것과 같다.
+ * 손상을 알리는 콜백만 바꿔 파일을 그대로 두고, 읽기와 쓰기가 오류로 끝나게 한다.
+ */
+private class KeepDamagedFileFactory : SupportSQLiteOpenHelper.Factory {
+    override fun create(configuration: SupportSQLiteOpenHelper.Configuration): SupportSQLiteOpenHelper =
+        FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(configuration.context)
+                .name(configuration.name)
+                .callback(KeepDamagedFile(configuration.callback))
+                .build(),
+        )
+}
+
+private class KeepDamagedFile(private val room: SupportSQLiteOpenHelper.Callback) :
+    SupportSQLiteOpenHelper.Callback(room.version) {
+    override fun onConfigure(db: SupportSQLiteDatabase) = room.onConfigure(db)
+
+    override fun onCreate(db: SupportSQLiteDatabase) = room.onCreate(db)
+
+    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) =
+        room.onUpgrade(db, oldVersion, newVersion)
+
+    override fun onDowngrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) =
+        room.onDowngrade(db, oldVersion, newVersion)
+
+    override fun onOpen(db: SupportSQLiteDatabase) = room.onOpen(db)
+
+    override fun onCorruption(db: SupportSQLiteDatabase) = Unit
+}

@@ -42,10 +42,22 @@ check_permissions() {
   [ -z "$bad" ] || { echo "금지된 권한이 들어 있습니다: $(printf '%s' "$bad" | tr '\n' ' ')"; return 1; }
 }
 
+report_tests() {
+  # 실행한 테스트 수를 보여준다. 0개면 통과로 보지 않는다.
+  local dir="$APP_DIR/app/build/test-results/testDebugUnitTest" total skipped
+  total="$(cat "$dir"/*.xml 2>/dev/null | grep -c '<testcase ')"
+  skipped="$(cat "$dir"/*.xml 2>/dev/null | grep -c '<skipped')"
+  echo "테스트: ${total}개 실행, 건너뜀 ${skipped}개"
+  [ "$total" -gt 0 ] || { echo "실행된 테스트가 없습니다."; return 1; }
+}
+
+# --rerun은 바로 앞의 작업에만 적용된다. 없으면 코드가 그대로일 때 Gradle이 이전 결과를 재사용해
+# 가끔 실패하는 테스트를 놓치고, 다시 확인한 것처럼 보인다.
 if [ "$mode" = check ]; then
-  run_gradle testDebugUnitTest lintDebug assembleDebug || exit 1
+  run_gradle testDebugUnitTest --rerun lintDebug assembleDebug || exit 1
   apk="$(ls -t "$APP_DIR"/app/build/outputs/apk/debug/*.apk 2>/dev/null | head -1)"
   [ -n "$apk" ] || { echo "디버그 APK를 찾지 못했습니다."; exit 1; }
+  report_tests || exit 1
   check_permissions "$apk" || exit 1
   echo "성공: $apk"
   exit 0
@@ -53,9 +65,10 @@ fi
 
 # 이전 빌드의 APK를 새 결과로 착각하지 않도록 빌드 출력만 먼저 비운다.
 rm -f "$APP_DIR"/app/build/outputs/apk/release/*.apk
-run_gradle testDebugUnitTest assembleRelease "-PdiarySigningProperties=$KEY_PROPS" || exit 1
+run_gradle testDebugUnitTest --rerun assembleRelease "-PdiarySigningProperties=$KEY_PROPS" || exit 1
 apk="$(ls -t "$APP_DIR"/app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)"
 [ -n "$apk" ] || { echo "배포용 APK를 찾지 못했습니다."; exit 1; }
+report_tests || exit 1
 check_permissions "$apk" || exit 1
 
 signer="$(sdk_tool apksigner)" || { echo "apksigner가 없어 서명을 확인하지 못했습니다." >&2; exit 1; }

@@ -1,0 +1,114 @@
+package com.localdiary.app
+
+import android.os.Looper
+import com.localdiary.app.data.DiaryTime
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import org.robolectric.Shadows.shadowOf
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
+
+/** 시계와 시간대만 바꾼 앱. DB는 실제와 같은 파일을 쓰고, Robolectric이 테스트마다 새 폴더를 준다. */
+class TestDiaryApp : DiaryApp() {
+    val clock = TestClock()
+    var zone: ZoneId = SEOUL
+    override val time = DiaryTime(clock) { zone }
+
+    override fun onTerminate() {
+        database.close()
+        super.onTerminate()
+    }
+}
+
+/** 시작은 서울 시각으로 2027년 1월 15일 오전 9시. */
+class TestClock : Clock() {
+    private var now = at("2027-01-15T09:00")
+
+    fun set(seoulTime: String) {
+        now = at(seoulTime)
+    }
+
+    fun advance(by: Duration) {
+        now += by
+    }
+
+    override fun instant(): Instant = now
+    override fun getZone(): ZoneId = error("시간대는 DiaryTime에 따로 넣는다")
+    override fun withZone(zone: ZoneId): Clock = error("시간대는 DiaryTime에 따로 넣는다")
+
+    private fun at(seoulTime: String) = LocalDateTime.parse(seoulTime).atZone(SEOUL).toInstant()
+}
+
+/** DB에 실제로 저장된 행. 앱의 조회 함수를 거치지 않고 읽어 그 함수의 실수도 잡는다. */
+data class Row(
+    val uid: String,
+    val date: String,
+    val content: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val trashDaysLeft: Int?,
+    val backedUp: Int,
+)
+
+fun DiaryApp.entryRows(): List<Row> = database.openHelper.readableDatabase
+    .query("SELECT uid, date, content, createdAt, updatedAt, trashDaysLeft, backedUp FROM entries ORDER BY id")
+    .use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) {
+                add(
+                    Row(
+                        uid = cursor.getString(0),
+                        date = cursor.getString(1),
+                        content = cursor.getString(2),
+                        createdAt = cursor.getLong(3),
+                        updatedAt = cursor.getLong(4),
+                        trashDaysLeft = if (cursor.isNull(5)) null else cursor.getInt(5),
+                        backedUp = cursor.getInt(6),
+                    ),
+                )
+            }
+        }
+    }
+
+fun DiaryApp.draftTexts(): List<String> = database.openHelper.readableDatabase
+    .query("SELECT content FROM drafts ORDER BY createdAt")
+    .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+
+/** 저장 공간이 부족할 때처럼 일기를 쓰는 명령이 실패하게 한다. [only]를 주면 그 본문만 실패한다. */
+fun DiaryApp.breakEntryWrites(only: String? = null) {
+    val condition = only?.let { "WHEN NEW.content = '$it'" }.orEmpty()
+    for (action in listOf("INSERT", "UPDATE")) {
+        database.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER broken_$action BEFORE $action ON entries $condition BEGIN SELECT RAISE(ABORT, 'full'); END",
+        )
+    }
+}
+
+fun DiaryApp.repairEntryWrites() {
+    for (action in listOf("INSERT", "UPDATE")) {
+        database.openHelper.writableDatabase.execSQL("DROP TRIGGER broken_$action")
+    }
+}
+
+/** 메인 스레드의 일을 처리하면서 [block]이 끝나기를 기다린다. 예약된 일의 시간은 흐르지 않는다. */
+@OptIn(ExperimentalCoroutinesApi::class)
+fun <T> await(block: suspend () -> T): T {
+    val result = CoroutineScope(Dispatchers.Main.immediate).async { block() }
+    val deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos()
+    while (!result.isCompleted) {
+        check(System.nanoTime() < deadline) { "20초 안에 끝나지 않았다" }
+        shadowOf(Looper.getMainLooper()).idle()
+        Thread.sleep(1)
+    }
+    return result.getCompleted()
+}
+
+/** 예약된 일의 시간을 흘려보낸다. */
+fun passTime(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))

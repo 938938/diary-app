@@ -7,6 +7,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 // 앱의 색 값은 이 파일에만 적는다. 이름과 값은 docs/design.md 1.8, 역할 배정은 4.6을 따른다.
@@ -39,11 +40,18 @@ internal val DarkColors = diaryColorScheme(
     red = Color(0xFFE8918B),
 )
 
+internal val LightDisabledText = Color(0xFF8C8C8C)
+internal val DarkDisabledText = Color(0xFF6E6E6E)
+
+/** 누를 수 없는 버튼의 글자. 맞는 Material 역할이 없어 따로 둔다. */
+val LocalDisabledTextColor = staticCompositionLocalOf { LightDisabledText }
+
 @Composable
 fun DiaryTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val colors = if (darkTheme) DarkColors else LightColors
     MaterialTheme(colorScheme = colors) {
         CompositionLocalProvider(
+            LocalDisabledTextColor provides if (darkTheme) DarkDisabledText else LightDisabledText,
             LocalTextSelectionColors provides TextSelectionColors(
                 handleColor = colors.onSurface,
                 backgroundColor = colors.primaryContainer,

@@ -1,0 +1,141 @@
+package com.localdiary.app.ui.editor
+
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.localdiary.app.R
+import com.localdiary.app.data.DiaryStore
+import com.localdiary.app.data.MAX_ENTRY_LENGTH
+import com.localdiary.app.data.SaveResult
+import com.localdiary.app.data.Writing
+import com.localdiary.app.diaryApp
+import com.localdiary.app.ui.Notices
+import com.localdiary.app.ui.Routes
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+data class WriteState(
+    /** 글을 불러오는 동안은 비어 있다. */
+    val editor: Editor? = null,
+    /** 저장하거나 버리는 중. 이 동안에는 입력을 받지 않는다. */
+    val busy: Boolean = false,
+    val askDiscard: Boolean = false,
+    val closed: Boolean = false,
+)
+
+class Editor(val date: LocalDate, val text: TextFieldState)
+
+class WriteViewModel(handle: SavedStateHandle, private val store: DiaryStore, private val notices: Notices) :
+    ViewModel() {
+    private val _state = MutableStateFlow(WriteState())
+    val state: StateFlow<WriteState> = _state.asStateFlow()
+
+    // 본문은 SavedStateHandle에 넣지 않는다. 긴 글이 시스템의 한도를 넘으면 앱이 강제로 종료된다.
+    private var writing: Writing? = null
+
+    /** 길이 제한을 넘기는 입력은 잘라 넣지 않고 통째로 거부한다. */
+    val inputLimit = InputTransformation {
+        if (_state.value.busy) {
+            revertAllChanges()
+        } else if (length > MAX_ENTRY_LENGTH && length > originalText.length) {
+            revertAllChanges()
+            notices.error(R.string.too_long)
+        }
+    }
+
+    init {
+        val uid: String = checkNotNull(handle[Routes.UID])
+        val newDate = handle.get<String>(Routes.NEW_DATE)?.let(LocalDate::parse)
+        viewModelScope.launch { load(uid, newDate) }
+    }
+
+    private suspend fun load(uid: String, newDate: LocalDate?) {
+        val started = store.startWriting(uid, newDate)
+        if (started == null) {
+            notices.error(R.string.load_failed)
+            _state.update { it.copy(closed = true) }
+            return
+        }
+        writing = started
+        val text = TextFieldState(started.text)
+        _state.update { it.copy(editor = Editor(started.date, text)) }
+        snapshotFlow { text.text.toString() }.collect(started::edit)
+    }
+
+    /** 화면이 가려질 때 부른다. */
+    fun saveDraftNow() {
+        currentWriting()?.saveDraftNow()
+    }
+
+    /** `[저장]`과 뒤로 가기. 저장하고 닫는다. */
+    fun saveAndClose() = finish { writing ->
+        when (writing.save()) {
+            SaveResult.SAVED -> notices.info(R.string.saved)
+            SaveResult.KEPT_ORIGINAL -> notices.info(R.string.kept_original)
+            SaveResult.UNCHANGED, SaveResult.EMPTY -> Unit
+            SaveResult.FAILED -> {
+                notices.error(R.string.save_failed)
+                return@finish false
+            }
+        }
+        true
+    }
+
+    /** `[취소]`. 달라진 내용이 있으면 먼저 묻는다. */
+    fun cancel() {
+        if (_state.value.busy) return
+        if (currentWriting()?.isChanged == true) {
+            _state.update { it.copy(askDiscard = true) }
+        } else {
+            discardAndClose()
+        }
+    }
+
+    fun keepWriting() {
+        _state.update { it.copy(askDiscard = false) }
+    }
+
+    fun discardAndClose() = finish { writing ->
+        writing.discard().also { if (!it) notices.error(R.string.discard_failed) }
+    }
+
+    override fun onCleared() {
+        currentWriting()?.close()
+    }
+
+    /** [block]이 `false`를 돌려주면 글을 그대로 둔 채 화면을 닫지 않는다. */
+    private fun finish(block: suspend (Writing) -> Boolean) {
+        if (_state.value.busy) return
+        val writing = currentWriting()
+        if (writing == null) {
+            _state.update { it.copy(closed = true) }
+            return
+        }
+        _state.update { it.copy(busy = true, askDiscard = false) }
+        viewModelScope.launch {
+            val done = block(writing)
+            _state.update { if (done) it.copy(closed = true) else it.copy(busy = false) }
+        }
+    }
+
+    /** 입력칸의 마지막 글자까지 반영한 글. 변경 알림은 한 박자 늦게 온다. */
+    private fun currentWriting(): Writing? = writing?.also { writing ->
+        _state.value.editor?.let { writing.edit(it.text.text.toString()) }
+    }
+
+    companion object {
+        val Factory = viewModelFactory {
+            initializer { WriteViewModel(createSavedStateHandle(), diaryApp.store, diaryApp.notices) }
+        }
+    }
+}

@@ -1,0 +1,22 @@
+package com.localdiary.app
+
+import android.app.Application
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.viewmodel.CreationExtras
+import com.localdiary.app.data.DiaryDatabase
+import com.localdiary.app.data.DiaryStore
+import com.localdiary.app.data.DiaryTime
+import com.localdiary.app.ui.Notices
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+/** 화면이 닫혀도 남아 있어야 하는 것을 모아 둔다. 테스트는 이 클래스를 상속해 시계를 바꾼다. */
+open class DiaryApp : Application() {
+    open val time = DiaryTime()
+    val database by lazy { DiaryDatabase.open(this) }
+    val store by lazy { DiaryStore(database, time, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
+    val notices = Notices()
+}
+
+val CreationExtras.diaryApp: DiaryApp get() = this[APPLICATION_KEY] as DiaryApp

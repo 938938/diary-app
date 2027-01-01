@@ -3,6 +3,8 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.room)
 }
 
 // 배포용 서명 정보가 든 파일의 경로. 없으면 서명 설정을 건너뛰므로 키가 없는 곳에서도 디버그 빌드가 된다.
@@ -81,10 +83,20 @@ android {
     }
 }
 
+// DB 구조를 바꿀 때 이전 구조와 비교할 수 있도록 버전마다 스키마 파일을 남긴다.
+room {
+    schemaDirectory("$projectDir/schemas")
+}
+
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.room.runtime)
     implementation(libs.compose.material3)
+    ksp(libs.androidx.room.compiler)
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)
