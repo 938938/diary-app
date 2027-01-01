@@ -125,6 +125,24 @@ class HomeTest : AppTest() {
         }
     }
 
+    @Test
+    fun `날짜를 바꾼 뒤 그 날짜의 일기를 읽지 못하면 일기가 없다고 하지 않고 알린다`() {
+        app.addEntry("2027-01-15", "오늘 일기")
+        app.addEntry("2027-01-08", "지난 일기")
+        inApp {
+            waitForText("오늘 일기")
+            app.breakReads("entries")
+            clickDay("2027년 1월 8일")
+            waitForText("일기를 불러오지 못했어요.")
+            compose.onNodeWithText("1월 8일 (금)").assertIsDisplayed()
+            assertFalse(exists("오늘 일기") || exists("이 날 쓴 일기가 없어요."))
+
+            app.repairReads("entries")
+            clickDay("2027년 1월 15일")
+            waitForText("오늘 일기")
+        }
+    }
+
     // 달 넘기기
 
     @Test
@@ -581,6 +599,55 @@ class HomeTest : AppTest() {
     }
 
     @Test
+    fun `달력을 옆으로 짧고 빠르게 튕겨도 펼친 달력과 줄어든 달력 모두 달이 넘어간다`() {
+        for (folded in listOf(false, true)) for (half in listOf(60f, 100f, 150f)) for (millis in listOf(80L, 120L, 200L)) {
+            for ((direction, month) in listOf(1 to "2027년 2월", -1 to "2026년 12월")) {
+                inApp {
+                    waitForText("이 날 쓴 일기가 없어요.")
+                    if (folded) pushUp()
+                    pager.performTouchInput {
+                        val side = Offset(half * direction, 0f)
+                        swipe(center + side, center - side, millis)
+                    }
+                    compose.waitForIdle()
+                    val case = "줄어듦 $folded, 거리 ${half * 2}, ${millis}ms, 방향 $direction"
+                    assertTrue(case, exists(month))
+                    assertOneMonth()
+                    assertSettled()
+                    assertTrue("$case: 펼쳐지지 않았다", hasDay("$month 1일") && hasDay("$month 28일"))
+                    compose.onNodeWithText("1월 15일 (금) · 오늘").assertIsDisplayed()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `달을 넘겨 펼쳐지던 중에 목록을 당겼다 놓아도 넘긴 달이 펼쳐진다`() = inApp {
+        waitForText("이 날 쓴 일기가 없어요.")
+        pushUp()
+        assertFolded("2027년 1월 15일", others = "2027년 1월 8일")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("다음 달").performClick()
+        // 아직 절반도 펼쳐지지 않았을 때 당긴다.
+        compose.mainClock.advanceTimeBy(16)
+        list.performTouchInput {
+            down(Offset(centerX, top + 10))
+            moveBy(Offset(0f, viewConfiguration.touchSlop + 1))
+            moveBy(Offset(0f, 2f))
+        }
+        compose.mainClock.advanceTimeByFrame()
+        list.performTouchInput {
+            advanceEventTime(300)
+            up()
+        }
+        compose.mainClock.autoAdvance = true
+        waitForText("2027년 2월")
+        assertOneMonth()
+        assertSettled()
+        assertTrue(exists("2027년 2월") && hasDay("2027년 2월 28일"))
+    }
+
+    @Test
     fun `선택한 주에 다른 달의 날짜가 있으면 그 자리는 비어 있다`() = inApp {
         // 1월 1일은 금요일, 31일은 일요일이다.
         for ((selected, shown, hidden) in listOf(
@@ -797,6 +864,26 @@ class HomeTest : AppTest() {
                 assertEquals("2027-01-15", app.entryRows().last().date)
             }
         }
+    }
+
+    @Test
+    fun `다음 날 돌아와 저장이 한 번 실패해도 다시 저장하면 저장한 날짜가 선택된다`() = inApp { scenario ->
+        openNewEntry()
+        editor.performTextInput("전날 쓰던 글")
+        scenario.returnAt("2027-01-16T07:00")
+        app.breakEntryWrites()
+        click("저장")
+        waitForNotice("저장하지 못했어요. 폰의 저장 공간을 확인해 주세요.")
+        assertEquals("전날 쓰던 글", editor.text())
+        assertEquals(emptyList<Any>(), app.entryRows())
+
+        app.repairEntryWrites()
+        click("저장")
+        waitForHome()
+        waitForText("전날 쓰던 글")
+        compose.onNodeWithText("1월 15일 (금)").assertIsDisplayed()
+        day("2027년 1월 15일").assertIsSelected()
+        assertEquals("2027-01-15", app.entryRows().single().date)
     }
 
     @Test

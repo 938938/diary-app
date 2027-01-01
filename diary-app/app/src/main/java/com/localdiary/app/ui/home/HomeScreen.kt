@@ -291,8 +291,15 @@ private fun rememberFoldOnScroll(calendar: CalendarState, weekHeight: Float): Ne
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
                 if (available.y > 0) drag(available, source) else Offset.Zero
 
-            override suspend fun onPreFling(available: Velocity): Velocity =
-                if (calendar.settle(available.y, height)) available else Velocity.Zero
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (available.y == 0f) {
+                    // 천천히 놓았거나 달력을 옆으로 밀었다. 옆으로 던진 힘은 달을 넘기는 데 써야 하고,
+                    // 달이 넘어가면서 이미 펼쳐지는 중이면 멈추거나 되돌리지 않는다.
+                    calendar.settleIfIdle(height)
+                    return Velocity.Zero
+                }
+                return if (calendar.settle(available.y, height)) available else Velocity.Zero
+            }
 
             private fun drag(available: Offset, source: NestedScrollSource): Offset =
                 if (source == NestedScrollSource.UserInput) {

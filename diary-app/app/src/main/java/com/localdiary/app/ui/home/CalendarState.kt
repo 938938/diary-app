@@ -86,14 +86,15 @@ class CalendarState(month: YearMonth, home: YearMonth, folded: Boolean) {
         return (before - after) * distance
     }
 
-    /** 손을 뗐을 때 가까운 쪽으로 맞춘다. 이미 맞아 있으면 `false`다. */
+    /** 손을 뗐을 때 가까운 쪽으로 맞춘다. 다른 달로 넘어갔으면 펼친다. 이미 맞아 있으면 `false`다. */
     suspend fun settle(velocity: Float, weekHeight: Float): Boolean {
         if (fold == 0f || fold == 1f) return false
-        if (fold - velocity * FLING_SECONDS / foldDistance(weekHeight) > 0.5f) collapse() else expand()
+        val landing = fold - velocity * FLING_SECONDS / foldDistance(weekHeight)
+        if (landing > 0.5f && !mustExpand) collapse() else expand()
         return true
     }
 
-    /** 마우스 휠이나 화면 읽기 기능처럼 손을 떼는 동작이 없는 스크롤이 멈췄을 때 부른다. */
+    /** 던진 힘 없이 멈췄을 때 부른다. 이미 줄어들거나 펼쳐지는 중이면 그대로 둔다. */
     suspend fun settleIfIdle(weekHeight: Float) {
         if (settling?.isActive != true) settle(0f, weekHeight)
     }
