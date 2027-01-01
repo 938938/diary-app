@@ -66,7 +66,24 @@ class Writing internal constructor(
     }
 
     /** 일기로 저장한다. 실패하면 계속 쓸 수 있다. 이미 끝난 글이면 아무것도 하지 않고 그 결과를 돌려준다. */
-    suspend fun save(): SaveResult = finish { store.save(uid, date, text) }
+    suspend fun save(): SaveResult = finish(::saveText)
+
+    /** [save]와 같다. 이미 DB 차례를 잡고 있을 때 쓴다. 실패하면 임시 글로 남기고 손을 뗀다. */
+    internal suspend fun saveInTurn(): SaveResult = end(::saveText).also {
+        if (it == SaveResult.FAILED) {
+            closed = true
+            cancelTimers()
+            store.finished(this)
+        }
+    }
+
+    private suspend fun saveText(): SaveResult =
+        if (store.isDamaged && (!isChanged || !hasDiaryText(text))) {
+            // 저장할 것이 없는데 실패했다고 하면 화면을 닫을 수 없다.
+            if (store.deleteDraft(uid)) SaveResult.UNCHANGED else SaveResult.FAILED
+        } else {
+            store.save(uid, date, text)
+        }
 
     /** 쓰던 글을 버린다. 원래 일기는 그대로 둔다. 임시 글을 지우지 못하면 `false`이고 계속 쓸 수 있다. */
     suspend fun discard(): Boolean =
@@ -98,18 +115,18 @@ class Writing internal constructor(
 
     private suspend fun finish(block: suspend () -> SaveResult): SaveResult {
         cancelTimers()
-        return store.inOrder {
-            end ?: block().also { result ->
-                if (result == SaveResult.FAILED) {
-                    // 부른 쪽이 실패를 알린다. 아래에서 예약한 임시 저장도 실패할 때 그 안내를 덮지 않게 한다.
-                    failureTold = true
-                    if (draftIsOld) scheduleDraft()
-                } else {
-                    end = result
-                    store.finished(this)
-                }
-            }
-        }.await()
+        return store.inOrder { end(block) }.await()
+    }
+
+    private suspend fun end(block: suspend () -> SaveResult): SaveResult = end ?: block().also { result ->
+        if (result == SaveResult.FAILED) {
+            // 부른 쪽이 실패를 알린다. 아래에서 예약한 임시 저장도 실패할 때 그 안내를 덮지 않게 한다.
+            failureTold = true
+            if (draftIsOld) scheduleDraft()
+        } else {
+            end = result
+            store.finished(this)
+        }
     }
 
     private suspend fun writeDraft() {

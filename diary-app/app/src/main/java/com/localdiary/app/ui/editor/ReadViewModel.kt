@@ -46,7 +46,7 @@ class ReadViewModel(
     val state: StateFlow<ReadState> = store.watch(uid)
         .map(::stateOf)
         .catch {
-            notices.error(R.string.load_failed)
+            notices.failed(R.string.load_failed)
             emit(ReadState.Gone)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ReadState.Loading)
@@ -72,7 +72,7 @@ class ReadViewModel(
 
     fun delete() = act {
         store.moveToTrash(uid).also { done ->
-            if (done) notices.info(R.string.moved_to_trash) else notices.error(R.string.delete_failed)
+            if (done) notices.info(R.string.moved_to_trash) else notices.failed(R.string.delete_failed)
         }
     }
 
@@ -81,13 +81,13 @@ class ReadViewModel(
         when (result) {
             RestoreResult.RESTORED -> notices.info(R.string.restored_to, entry.date, time.today())
             RestoreResult.GONE -> notices.info(R.string.trash_gone)
-            RestoreResult.FAILED -> notices.error(R.string.restore_failed)
+            RestoreResult.FAILED -> notices.failed(R.string.restore_failed)
         }
         result != RestoreResult.FAILED
     }
 
     fun deleteForever() = act {
-        store.deleteForever(uid).also { done -> if (!done) notices.error(R.string.delete_forever_failed) }
+        store.deleteForever(uid).also { done -> if (!done) notices.failed(R.string.delete_forever_failed) }
     }
 
     /**

@@ -96,11 +96,11 @@ class QuickInput(
     }
 
     private suspend fun restore(uid: String) {
-        val restored = store.startWriting(uid, date(), ::tellDraftFailed)
+        val restored = store.startWriting(uid, date(), onDraftFailed = ::tellDraftFailed)
         restoring = null
         when {
             // 임시 글은 그대로 있으므로 다음에 앱을 켤 때 일기가 된다.
-            restored == null -> notices.error(R.string.load_failed)
+            restored == null -> notices.failed(R.string.load_failed)
             restored.isChanged -> {
                 writing = restored
                 text.setTextAndPlaceCursorAtEnd(restored.text)
@@ -118,7 +118,7 @@ class QuickInput(
         val writing = current()
         if (writing != null && hasDiaryText(writing.text)) {
             if (whileBusy { writing.save() } == SaveResult.FAILED) {
-                notices.error(R.string.save_failed)
+                notices.failed(R.string.save_failed)
                 return false
             }
             saved = writing.date
@@ -155,7 +155,7 @@ class QuickInput(
                     empty()
                     finish()
                 } else {
-                    notices.error(R.string.discard_failed)
+                    notices.failed(R.string.discard_failed)
                 }
             }
         }
@@ -168,7 +168,7 @@ class QuickInput(
         val writing = current() ?: store.startNew(date(), ::tellDraftFailed)
         this.writing = writing
         if (!whileBusy { writing.handOver() }) {
-            notices.error(R.string.draft_failed)
+            notices.failed(R.string.draft_failed)
             return@withLock
         }
         handed = writing
@@ -254,7 +254,7 @@ class QuickInput(
         return writing?.also { it.edit(now) }
     }
 
-    private fun tellDraftFailed() = notices.error(R.string.draft_failed)
+    private fun tellDraftFailed() = notices.failed(R.string.draft_failed)
 
     private inline fun <T> whileBusy(block: () -> T): T {
         busy = true

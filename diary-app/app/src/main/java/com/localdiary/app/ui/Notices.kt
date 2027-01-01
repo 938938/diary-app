@@ -26,8 +26,11 @@ import java.time.LocalDate
 
 class Notice(val isError: Boolean, val text: (Resources) -> String)
 
-/** 화면 아래에 잠깐 보여줄 안내. 보낸 화면이 닫혀도 다음 화면에서 보이도록 앱 범위에 둔다. */
-class Notices {
+/**
+ * 화면 아래에 잠깐 보여줄 안내. 보낸 화면이 닫혀도 다음 화면에서 보이도록 앱 범위에 둔다.
+ * [damaged]는 쓰는 중에 일기 파일의 손상이 드러났고 쓰던 글은 보관했는지다.
+ */
+class Notices(private val damaged: () -> Boolean) {
     private val channel = Channel<Notice>(Channel.UNLIMITED)
     val flow: Flow<Notice> = channel.receiveAsFlow()
 
@@ -44,6 +47,9 @@ class Notices {
     fun error(@StringRes text: Int) {
         channel.trySend(Notice(isError = true) { it.getString(text) })
     }
+
+    /** 일기를 읽거나 쓰지 못했다. 파일이 손상된 것이 까닭이면 저장 공간 대신 그것을 알린다. */
+    fun failed(@StringRes text: Int) = error(if (damaged()) R.string.damage_found else text)
 }
 
 class NoticeVisuals(override val message: String, val isError: Boolean) : SnackbarVisuals {

@@ -1,5 +1,6 @@
 package com.localdiary.app
 
+import android.database.sqlite.SQLiteDatabase
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -194,8 +195,8 @@ class DiaryFlowTest : AppTest() {
     // 읽지 못할 때
 
     @Test
-    fun `손상된 파일로 켠 채 쓰기를 누르면 입력칸을 열지 않고 알린 뒤 메인에 있는다`() {
-        val damaged = damageDiaryFile()
+    fun `읽지 못하는 파일로 켠 채 쓰기를 누르면 입력칸을 열지 않고 알린 뒤 메인에 있는다`() {
+        val before = makeDiaryFileUnreadable()
         inApp {
             waitForText("일기를 불러오지 못했어요.")
             // 같은 문구가 목록에도 있다. 쓰기 화면이 열렸다 닫힌 것은 아래에 잠깐 나오는 안내로 안다.
@@ -204,7 +205,7 @@ class DiaryFlowTest : AppTest() {
             waitForNotice("일기를 불러오지 못했어요.")
             waitForHome()
         }
-        assertArrayEquals(damaged, app.getDatabasePath(DiaryDatabase.FILE_NAME).readBytes())
+        assertArrayEquals(before, app.getDatabasePath(DiaryDatabase.FILE_NAME).readBytes())
     }
 
     @Test
@@ -483,15 +484,17 @@ class DiaryFlowTest : AppTest() {
     }
 
     @Test
-    fun `일기 파일이 손상되면 빈 목록 대신 읽지 못했다고 알리고 파일을 그대로 둔다`() {
-        val damaged = damageDiaryFile()
+    fun `손상은 아니지만 읽지 못하는 파일이면 빈 목록 대신 읽지 못했다고 알리고 파일을 그대로 둔다`() {
+        val before = makeDiaryFileUnreadable()
         inApp { waitForText("일기를 불러오지 못했어요.") }
-        assertArrayEquals(damaged, app.getDatabasePath(DiaryDatabase.FILE_NAME).readBytes())
+        assertArrayEquals(before, app.getDatabasePath(DiaryDatabase.FILE_NAME).readBytes())
     }
 
-    private fun damageDiaryFile(): ByteArray {
-        val file = app.getDatabasePath(DiaryDatabase.FILE_NAME)
-        file.parentFile!!.mkdirs()
-        return ByteArray(8_192) { 'x'.code.toByte() }.also(file::writeBytes)
+    /** 더 새로운 앱이 만든 파일로 바꾼다. 손상된 파일은 옮기고 새로 여는 것을 [DamageScreenTest]가 시험한다. */
+    private fun makeDiaryFileUnreadable(): ByteArray {
+        AppRun(app, app.time).apply { await { store.saveLeftovers(emptySet()) } }.stop()
+        val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING
+        SQLiteDatabase.openDatabase(app.diaryFile.path, null, flags).use { it.execSQL("PRAGMA user_version = 2") }
+        return app.diaryFile.readBytes()
     }
 }

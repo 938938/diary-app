@@ -70,16 +70,24 @@ class WriteViewModel(
     /** 새 일기의 날짜. 있던 일기를 고치는 중이면 비어 있다. */
     private val newDate: LocalDate? = handle.get<String>(Routes.NEW_DATE)?.let(LocalDate::parse)
 
-    /** 글 읽기. 화면이 먼저 닫혀도 끝까지 가야 넘겨받은 글을 저장하거나 놓아줄 수 있으므로 앱 범위에서 한다. */
-    private val loading: Deferred<Writing?> = store.scope.async {
-        store.startWriting(checkNotNull(handle[Routes.UID]), newDate) { notices.error(R.string.draft_failed) }
-    }
-
     /** 글을 읽는 사이에 나가기를 눌렀다. 읽고 나서 저장하고 닫는다. */
     private var leaving = false
 
     /** 읽기가 너무 오래 걸려 화면을 먼저 닫았다. 글은 [saveLate]가 맡는다. */
     private var leftEarly = false
+
+    /** 먼저 닫은 글을 읽자마자 저장한 결과. */
+    private var lateResult: SaveResult? = null
+
+    /** 글 읽기. 화면이 먼저 닫혀도 끝까지 가야 넘겨받은 글을 저장하거나 놓아줄 수 있으므로 앱 범위에서 한다. */
+    private val loading: Deferred<Writing?> = store.scope.async {
+        store.startWriting(
+            checkNotNull(handle[Routes.UID]),
+            newDate,
+            onRead = { if (leftEarly) lateResult = it.saveInTurn() },
+            onDraftFailed = { notices.failed(R.string.draft_failed) },
+        )
+    }
 
     /** 저장한 결과. 화면을 닫을 때 알려 다음 화면에 나오게 한다. */
     private var farewell: Int? = null
@@ -96,7 +104,7 @@ class WriteViewModel(
         val started = loading.await()
         if (leftEarly) return
         if (started == null) {
-            notices.error(R.string.load_failed)
+            notices.failed(R.string.load_failed)
             _state.update { it.copy(closed = true) }
             return
         }
@@ -156,25 +164,28 @@ class WriteViewModel(
         leaving = true
         handle[FINISHING] = true
         viewModelScope.launch {
-            val loaded = withTimeoutOrNull(LOAD_WAIT_MILLIS) { loading.join() } != null
-            if (loaded || writing != null || _state.value.closed) return@launch
+            withTimeoutOrNull(LOAD_WAIT_MILLIS) { loading.join() }
+            if (loading.isCompleted || _state.value.closed) return@launch
             leftEarly = true
             store.scope.launch { saveLate() }
             _state.update { it.copy(closed = true) }
         }
     }
 
-    /** 화면을 닫은 뒤에 읽은 글을 저장한다. 사용자는 이미 다른 것을 보고 있으므로 날짜를 함께 알린다. */
+    /**
+     * 화면을 닫은 뒤에 읽은 글을 저장한다. 사용자는 이미 다른 것을 보고 있으므로 날짜를 함께 알린다.
+     * 읽은 차례에 바로 저장한다([lateResult]). 차례를 놓으면 그 사이에 삭제한 일기를 되살린다.
+     */
     private suspend fun saveLate() {
         val late = loading.await()
-        when (late?.save()) {
-            null -> notices.error(R.string.load_failed)
+        when (late?.let { lateResult ?: it.save() }) {
+            null -> notices.failed(R.string.load_failed)
             SaveResult.SAVED -> notices.info(R.string.saved_on, late.date, time.today())
             SaveResult.KEPT_ORIGINAL -> notices.info(R.string.kept_original)
             SaveResult.UNCHANGED, SaveResult.EMPTY -> Unit
             SaveResult.FAILED -> {
                 late.close()
-                notices.error(R.string.leftover_save_failed)
+                notices.failed(R.string.leftover_save_failed)
             }
         }
     }
@@ -191,7 +202,7 @@ class WriteViewModel(
             SaveResult.KEPT_ORIGINAL -> farewell = R.string.kept_original
             SaveResult.UNCHANGED, SaveResult.EMPTY -> Unit
             SaveResult.FAILED -> {
-                notices.error(R.string.save_failed)
+                notices.failed(R.string.save_failed)
                 return@finish false
             }
         }
@@ -213,7 +224,7 @@ class WriteViewModel(
     }
 
     fun discardAndClose() = finish { writing ->
-        writing.discard().also { if (!it) notices.error(R.string.discard_failed) }
+        writing.discard().also { if (!it) notices.failed(R.string.discard_failed) }
     }
 
     /** 화면을 닫기 직전에 부른다. */
@@ -228,7 +239,10 @@ class WriteViewModel(
             writing != null -> writing.close()
             // 읽는 사이에 화면이 사라졌다. 놓아주지 않으면 앱이 꺼질 때까지 쓰는 중인 글로 남아 일기가 되지 못하고 백업에서도 빠진다.
             // 나가기를 눌렀으면 저장까지 한다.
-            !_state.value.closed -> store.scope.launch { if (leaving) saveLate() else loading.await()?.close() }
+            !_state.value.closed -> {
+                leftEarly = leaving
+                store.scope.launch { if (leaving) saveLate() else loading.await()?.close() }
+            }
         }
     }
 

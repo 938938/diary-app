@@ -10,7 +10,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -56,12 +58,24 @@ class DiaryStore(
     private val db: DiaryDatabase,
     private val settings: Settings,
     private val time: DiaryTime,
+    private val damage: DamageGuard,
     internal val scope: CoroutineScope,
 ) {
     private val entries = db.entries()
     private val drafts = db.drafts()
     private val lock = Mutex()
     private val open = mutableSetOf<Writing>()
+
+    /** 쓰는 중에 일기 파일의 손상이 드러났다. 파일은 다음에 켤 때 옮기므로 그때까지 쓰는 글은 [damage]에 보관하고 DB는 바꾸지 않는다. */
+    internal val isDamaged: Boolean get() = damage.found.value
+
+    init {
+        scope.launch {
+            damage.found.first { it }
+            // DB에 있는 임시 글은 파일을 옮길 때 가져온다.
+            inOrder { open.filter { it.isChanged }.forEach { rescue(it.uid, it.date, it.text) } }
+        }
+    }
 
     /** 지금 열려 있는 쓰기 화면과 입력칸이 맡은 uid. */
     val openUids: Set<String> get() = open.mapTo(mutableSetOf()) { it.uid }
@@ -109,13 +123,20 @@ class DiaryStore(
      * [newDate]는 새 일기의 날짜다. 고칠 일기가 없거나 읽지 못하면 `null`이다. 이때 빈 글로 열면 안 된다.
      * 그 위에 쓴 글이 저장되면서 읽지 못한 일기를 덮어쓴다.
      * [onDraftFailed]는 임시 저장이 실패한 것을 사용자에게 알려야 할 때 부른다.
+     * [onRead]는 읽은 글을 다른 일이 끼어들기 전에 이어서 처리할 때 쓴다.
      */
-    suspend fun startWriting(uid: String, newDate: LocalDate?, onDraftFailed: () -> Unit): Writing? = lock.withLock {
+    suspend fun startWriting(
+        uid: String,
+        newDate: LocalDate?,
+        onRead: suspend (Writing) -> Unit = {},
+        onDraftFailed: () -> Unit,
+    ): Writing? = lock.withLock {
         // 입력칸이 넘긴 글이면 이제 새 화면이 맡는다.
         open.removeAll { it.uid == uid }
         attempt(null) {
-            val draft = drafts.find(uid)
-            val original = entries.find(uid)
+            val draft = findDraft(uid)
+            // 손상된 일기를 읽지 못해도 보관한 글은 이어 쓸 수 있다. 그 글은 이 DB에 저장되지 않으므로 일기를 덮어쓰지 않는다.
+            val original = if (draft != null && isDamaged) attempt(null) { entries.find(uid) } else entries.find(uid)
             val originalDate = original?.date ?: newDate ?: draft?.date
             originalDate?.let {
                 Writing(
@@ -128,7 +149,7 @@ class DiaryStore(
                     onDraftFailed = onDraftFailed,
                 ).also(open::add)
             }
-        }
+        }?.also { onRead(it) }
     }
 
     /** [date]의 새 일기를 빈 글로 시작한다. 처음 만드는 글이라 DB를 읽지 않으므로 첫 글자부터 바로 지킬 수 있다. */
@@ -145,12 +166,15 @@ class DiaryStore(
 
     /** 앱이 꺼지면서 남은 임시 글을 모두 일기로 저장한다. 실패한 임시 글은 지우지 않아 다음에 다시 시도한다. */
     suspend fun saveLeftovers(except: Set<String>): LeftoverResult = inOrder {
+        // 손상된 파일은 DB를 처음 열 때 옮기면서 그 안의 임시 글을 보관한다. 그래서 먼저 열고 나서 보관한 글을 가져온다.
+        attempt(Unit) { drafts.all() }
+        val allTaken = isDamaged || takeRescued()
         val leftovers = attempt(null) { drafts.all() }
             ?: return@inOrder LeftoverResult(savedAny = false, failedAny = true)
         val skip = except + openUids
         val results = leftovers.filter { it.uid !in skip }
-            .map { draft -> attempt(SaveResult.FAILED) { db.withTransaction { saveAsEntry(draft) } } }
-        LeftoverResult(savedAny = SaveResult.SAVED in results, failedAny = SaveResult.FAILED in results)
+            .map { draft -> change(SaveResult.FAILED) { db.withTransaction { saveAsEntry(draft) } } }
+        LeftoverResult(savedAny = SaveResult.SAVED in results, failedAny = SaveResult.FAILED in results || !allTaken || isDamaged)
     }.await()
 
     /**
@@ -158,7 +182,7 @@ class DiaryStore(
      * 앱을 켜 둔 채 지난 날을 먼저 센다. 세지 못했는데 옮기면 그 날들이 나중에 이 일기의 30일에서 빠진다.
      */
     suspend fun moveToTrash(uid: String): Boolean = inOrder {
-        countTrashDays() && attempt(false) {
+        countTrashDays() && change(false) {
             db.withTransaction {
                 // 앞에서 저장하지 못한 글이 남아 있으면 함께 옮긴다. 두고 가면 지운 일기가 다음에 되살아난다.
                 if (uid !in openUids) drafts.find(uid)?.let { saveAsEntry(it) }
@@ -170,7 +194,7 @@ class DiaryStore(
 
     /** 휴지통의 일기를 원래 날짜로 되돌린다. 본문, 날짜, 시각, 백업 여부는 그대로 둔다. */
     suspend fun restore(uid: String): RestoreResult = inOrder {
-        attempt(RestoreResult.FAILED) {
+        change(RestoreResult.FAILED) {
             val restored = entries.restore(uid) > 0 || entries.find(uid) != null
             if (restored) RestoreResult.RESTORED else RestoreResult.GONE
         }
@@ -178,7 +202,7 @@ class DiaryStore(
 
     /** 휴지통의 일기를 완전히 지운다. 휴지통에 없는 일기는 건드리지 않는다. 실패하면 `false`다. */
     suspend fun deleteForever(uid: String): Boolean = inOrder {
-        attempt(false) {
+        change(false) {
             db.withTransaction {
                 entries.deleteForever(uid)
                 // 임시 글이 남으면 다음에 앱을 켤 때 지운 일기가 되살아난다.
@@ -203,7 +227,9 @@ class DiaryStore(
         inOrder {
             val skip = openUids
             db.withTransaction {
-                val unsaved = drafts.all().filter { it.uid !in skip }.associateByTo(LinkedHashMap()) { it.uid }
+                val rescued = if (isDamaged) withContext(Dispatchers.IO) { damage.rescued() } else emptyList()
+                // 같은 글이면 나중에 보관한 것이 남는다.
+                val unsaved = (drafts.all() + rescued).filter { it.uid !in skip }.associateByTo(LinkedHashMap()) { it.uid }
                 for (uid in entries.allUids()) {
                     val saved = checkNotNull(entries.find(uid))
                     val entry = unsaved.remove(uid)?.let { entryOf(it, saved) } ?: saved
@@ -216,7 +242,7 @@ class DiaryStore(
 
     /** 확인까지 끝난 백업에 든 일기를 표시한다. 백업하는 사이에 고친 일기는 그대로 둔다. [written]은 uid와 그때의 `updatedAt`이다. */
     suspend fun markBackedUp(written: Map<String, Long>) = inOrder {
-        attempt(Unit) {
+        change(Unit) {
             db.withTransaction { for ((uid, updatedAt) in written) entries.markBackedUp(uid, updatedAt) }
         }
     }.await()
@@ -228,7 +254,7 @@ class DiaryStore(
     suspend fun merge(backup: List<BackupEntry>): MergeResult? = inOrder {
         if (!countTrashDays()) return@inOrder null
         val skip = openUids
-        attempt(null) {
+        change(null) {
             db.withTransaction {
                 // 저장하지 못한 글이 남아 있으면 먼저 일기로 만들어 함께 견준다. 두면 다음에 앱을 켤 때 복구한 더 최신 글을 덮어쓴다.
                 drafts.all().filter { it.uid !in skip }.forEach { saveAsEntry(it) }
@@ -262,7 +288,7 @@ class DiaryStore(
         // 폰의 날짜가 뒤로 갔으면 0이다. Int로 바꾸기 전에 양쪽을 막아야 깨진 기록의 아주 먼 날짜가 넘쳐 큰 양수가 되지 않는다.
         val passed = ChronoUnit.DAYS.between(checked, today).coerceIn(0, MAX_TRASH_STEP.toLong()).toInt()
         if (passed > 0) {
-            attempt(Unit) {
+            change(Unit) {
                 db.withTransaction {
                     entries.countDown(passed)
                     entries.deleteExpired()
@@ -272,19 +298,66 @@ class DiaryStore(
         return true
     }
 
-    internal suspend fun putDraft(uid: String, date: LocalDate, text: String): Boolean = attempt(false) {
-        db.withTransaction { drafts.put(nextDraft(uid, date, text)) }
-        true
+    internal suspend fun putDraft(uid: String, date: LocalDate, text: String): Boolean {
+        val put = change(false) {
+            db.withTransaction { drafts.put(nextDraft(uid, date, text)) }
+            true
+        }
+        return put || isDamaged && rescue(uid, date, text)
     }
 
-    internal suspend fun save(uid: String, date: LocalDate, text: String): SaveResult = attempt(SaveResult.FAILED) {
-        db.withTransaction { saveAsEntry(nextDraft(uid, date, text)) }
+    internal suspend fun save(uid: String, date: LocalDate, text: String): SaveResult {
+        val result = change(SaveResult.FAILED) { db.withTransaction { saveAsEntry(nextDraft(uid, date, text)) } }
+        if (isDamaged) rescue(uid, date, text)
+        return result
     }
 
-    internal suspend fun deleteDraft(uid: String): Boolean = attempt(false) {
-        drafts.delete(uid)
-        true
+    internal suspend fun deleteDraft(uid: String): Boolean {
+        val deleted = attempt(false) {
+            drafts.delete(uid)
+            true
+        }
+        return if (isDamaged) withContext(Dispatchers.IO) { damage.forget(uid) } else deleted
     }
+
+    /**
+     * 손상된 DB 대신 따로 보관한다. 시각을 DB에 있는 일기와 다른 임시 글보다 뒤로 두어, 파일이 멀쩡했던 것으로 밝혀졌을 때 [takeRescued]가
+     * 더 새로운 글인지 시각만으로 가릴 수 있게 한다.
+     */
+    private suspend fun rescue(uid: String, date: LocalDate, text: String): Boolean {
+        val draft = nextDraft(uid, date, text)
+        val older = listOfNotNull(
+            attempt(null) { entries.find(uid) }?.updatedAt,
+            attempt(null) { drafts.find(uid) }?.takeIf { it.date != draft.date || it.content != draft.content }?.updatedAt,
+        )
+        val updatedAt = older.fold(draft.updatedAt) { latest, old -> maxOf(latest, old + 1) }
+        return withContext(Dispatchers.IO) { damage.rescue(draft.copy(updatedAt = updatedAt)) }
+    }
+
+    /**
+     * 지난번에 보관한 글을 임시 글로 가져온다. 하나라도 가져오지 못하면 `false`이고 다음에 켤 때 다시 가져온다. 보관한 글이 없으면 아무것도 하지 않는다.
+     * 이미 가져온 글이거나 그 뒤에 고친 일기가 있으면 건드리지 않는다. 그래서 보관한 기록을 지우지 못해도 새 글을 덮어쓰지 않는다.
+     */
+    private suspend fun takeRescued(): Boolean = withContext(Dispatchers.IO) { damage.rescued() }.map { rescued ->
+        change(false) {
+            db.withTransaction {
+                val newest = maxOf(
+                    entries.find(rescued.uid)?.updatedAt ?: Long.MIN_VALUE,
+                    drafts.find(rescued.uid)?.updatedAt ?: Long.MIN_VALUE,
+                )
+                if (newest < rescued.updatedAt) drafts.put(rescued)
+            }
+            withContext(Dispatchers.IO) { damage.forget(rescued.uid) }
+            true
+        }
+    }.all { it }
+
+    private suspend fun findDraft(uid: String): Draft? =
+        if (!isDamaged) {
+            drafts.find(uid)
+        } else {
+            withContext(Dispatchers.IO) { damage.rescued(uid) } ?: attempt(null) { drafts.find(uid) }
+        }
 
     internal fun finished(writing: Writing) {
         open -= writing
@@ -293,7 +366,7 @@ class DiaryStore(
     /** 내용이 그대로면 마지막으로 입력한 시각을 지킨다. */
     private suspend fun nextDraft(uid: String, date: LocalDate, typed: String): Draft {
         val text = storableText(typed)
-        val last = drafts.find(uid)
+        val last = findDraft(uid)
         val now = time.now()
         return when {
             last == null -> Draft(uid, date, text, createdAt = now, updatedAt = now)
@@ -386,12 +459,21 @@ class DiaryStore(
         }
     }
 
-    private inline fun <T> attempt(onFailure: T, block: () -> T): T = try {
+    /** DB를 바꾼다. 손상된 파일에 쓴 것은 다음에 켤 때 파일과 함께 치워지므로, 썼더라도 실패로 본다. */
+    private suspend inline fun <T> change(onFailure: T, block: () -> T): T {
+        if (isDamaged) return onFailure
+        val result = attempt(onFailure, block)
+        return if (isDamaged) onFailure else result
+    }
+
+    private suspend inline fun <T> attempt(onFailure: T, block: () -> T): T = try {
         block()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Log.e("Diary", "일기 DB 작업 실패", e)
+        // 트랜잭션을 시작하거나 마칠 때의 손상은 콜백으로 오지 않는다.
+        if (e.isDamage()) withContext(Dispatchers.IO) { damage.report() }
         onFailure
     }
 

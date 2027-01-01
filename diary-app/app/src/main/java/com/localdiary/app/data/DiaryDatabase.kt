@@ -15,9 +15,6 @@ import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.Update
 import androidx.room.Upsert
-import androidx.sqlite.db.SupportSQLiteDatabase
-import androidx.sqlite.db.SupportSQLiteOpenHelper
-import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 
@@ -181,44 +178,9 @@ abstract class DiaryDatabase : RoomDatabase() {
     companion object {
         const val FILE_NAME = "diary.db"
 
-        fun open(context: Context): DiaryDatabase =
+        fun open(context: Context, guard: DamageGuard): DiaryDatabase =
             Room.databaseBuilder(context, DiaryDatabase::class.java, FILE_NAME)
-                .openHelperFactory(KeepDamagedFileFactory())
+                .openHelperFactory(KeepDamagedFileFactory(guard))
                 .build()
     }
-}
-
-/**
- * 기본 설정은 DB 파일이 손상되면 파일을 지우고 오류 없이 빈 DB를 연다. 일기가 모두 사라지는 것과 같다.
- * androidx.sqlite 2.6.2에서 파일을 지우는 길은 아래의 두 가지다. 둘 다 막아 읽기와 쓰기가 오류로 끝나게 한다.
- * - 손상을 알리는 콜백의 기본 동작: [KeepDamagedFile]에서 아무것도 하지 않는다.
- * - 열기가 거듭 실패하면 지우고 새로 만들기: `allowDataLossOnRecovery(false)`. 기본값도 `false`지만 바뀌지 않게 적는다.
- */
-private class KeepDamagedFileFactory : SupportSQLiteOpenHelper.Factory {
-    override fun create(configuration: SupportSQLiteOpenHelper.Configuration): SupportSQLiteOpenHelper =
-        FrameworkSQLiteOpenHelperFactory().create(
-            SupportSQLiteOpenHelper.Configuration.builder(configuration.context)
-                .name(configuration.name)
-                .callback(KeepDamagedFile(configuration.callback))
-                .noBackupDirectory(configuration.useNoBackupDirectory)
-                .allowDataLossOnRecovery(false)
-                .build(),
-        )
-}
-
-private class KeepDamagedFile(private val room: SupportSQLiteOpenHelper.Callback) :
-    SupportSQLiteOpenHelper.Callback(room.version) {
-    override fun onConfigure(db: SupportSQLiteDatabase) = room.onConfigure(db)
-
-    override fun onCreate(db: SupportSQLiteDatabase) = room.onCreate(db)
-
-    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) =
-        room.onUpgrade(db, oldVersion, newVersion)
-
-    override fun onDowngrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) =
-        room.onDowngrade(db, oldVersion, newVersion)
-
-    override fun onOpen(db: SupportSQLiteDatabase) = room.onOpen(db)
-
-    override fun onCorruption(db: SupportSQLiteDatabase) = Unit
 }

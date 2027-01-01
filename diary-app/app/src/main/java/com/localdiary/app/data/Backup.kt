@@ -123,7 +123,11 @@ class Backup(
         val checked = _state.value as? BackupState.Confirm ?: return
         work(restoring = true, onFailure = { BackupState.RestoreFailed(RestoreFailure.NotSaved) }) {
             val result = store.merge(checked.entries)
-            if (result == null) BackupState.RestoreFailed(RestoreFailure.NotSaved) else BackupState.Restored(result)
+            when {
+                result != null -> BackupState.Restored(result)
+                store.isDamaged -> BackupState.RestoreFailed(RestoreFailure.DiaryDamaged)
+                else -> BackupState.RestoreFailed(RestoreFailure.NotSaved)
+            }
         }
     }
 

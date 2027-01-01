@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -108,6 +111,7 @@ fun HomeScreen(
     val shown = rememberShownDate(viewModel.swipe, days)
     val counts by viewModel.counts.collectAsStateWithLifecycle()
     val needsBackup by viewModel.needsBackup.collectAsStateWithLifecycle()
+    val fileMoved by viewModel.fileMoved.collectAsStateWithLifecycle()
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(viewModel, lifecycle) {
@@ -117,6 +121,16 @@ fun HomeScreen(
     DisposableEffect(viewModel) { onDispose { viewModel.swipe.stop() } }
     OpenWhenReady(viewModel, onOpen)
     InputEffects(input, onBack = viewModel::saveInput)
+
+    if (fileMoved) {
+        FileMovedDialog(
+            onRead = viewModel::onFileMovedRead,
+            onBackup = {
+                viewModel.onFileMovedRead()
+                viewModel.open(Routes.BACKUP)
+            },
+        )
+    }
 
     var buttonHeight by remember { mutableIntStateOf(0) }
     DiaryScreen(
@@ -337,6 +351,24 @@ private fun BackupNotice(onClick: () -> Unit) {
             Icon(painterResource(R.drawable.ic_next), contentDescription = null, Modifier.size(18.dp))
         }
     }
+}
+
+/** 손상된 일기 파일을 옮겼다는 안내. 놓치면 일기가 까닭 없이 사라진 것으로 보이므로 버튼을 눌러야만 닫힌다. */
+@Composable
+private fun FileMovedDialog(onRead: () -> Unit, onBackup: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = { },
+        text = {
+            Text(
+                stringResource(R.string.damage_moved),
+                Modifier.verticalScroll(rememberScrollState()),
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        },
+        confirmButton = { Button(onClick = onBackup, elevation = null) { Text(stringResource(R.string.backup)) } },
+        dismissButton = { DiaryTextButton(stringResource(R.string.confirm), onRead) },
+    )
 }
 
 /** 예: 1월 15일 (금) · 오늘 */

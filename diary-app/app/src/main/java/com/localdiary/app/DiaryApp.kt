@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.localdiary.app.data.Backup
 import com.localdiary.app.data.BackupFiles
+import com.localdiary.app.data.DamageGuard
 import com.localdiary.app.data.DeviceBackupFiles
 import com.localdiary.app.data.DiaryDatabase
 import com.localdiary.app.data.DiaryStore
@@ -18,13 +19,14 @@ import kotlinx.coroutines.SupervisorJob
 /** 화면이 닫혀도 남아 있어야 하는 것을 모아 둔다. 테스트는 이 클래스를 상속해 시계를 바꾼다. */
 open class DiaryApp : Application() {
     open val time = DiaryTime()
-    val database by lazy { DiaryDatabase.open(this) }
+    val damage by lazy { DamageGuard(this, time) }
+    val database by lazy { DiaryDatabase.open(this, damage) }
     val settings by lazy { Settings(this) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val store by lazy { DiaryStore(database, settings, time, scope) }
+    val store by lazy { DiaryStore(database, settings, time, damage, scope) }
     open val backupFiles: BackupFiles by lazy { DeviceBackupFiles(contentResolver) }
     val backup by lazy { Backup(store, settings, backupFiles, time, scope) }
-    val notices = Notices()
+    val notices = Notices(damaged = { damage.found.value && damage.textsSafe })
 }
 
 val CreationExtras.diaryApp: DiaryApp get() = this[APPLICATION_KEY] as DiaryApp

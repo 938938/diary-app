@@ -166,6 +166,76 @@ class WriteLoadingTest : HomeScreenTest() {
     }
 
     @Test
+    fun `먼저 나간 뒤 바로 삭제하면 늦은 저장이 일기를 되살리지 않는다`() {
+        for (leftover in listOf(null, "고치다 만 글")) {
+            val text = "원래 일기 $leftover"
+            app.addEntry("2027-01-15", text)
+            inApp { scenario ->
+                val uid = app.entryRows().last().uid
+                val gate = editWhileBusy(text) {
+                    if (leftover != null) check(app.store.putDraft(uid, LocalDate.of(2027, 1, 15), leftover))
+                }
+                leaveEarly(scenario)
+                click("삭제")
+                waitForText("그대로 두기")
+                compose.onAllNodesWithText("삭제")[1].performClick()
+                compose.waitForIdle()
+                gate.complete(Unit)
+                waitForNotice("휴지통으로 옮겼어요.")
+                waitForHome()
+                waitUntil { app.store.openUids.isEmpty() }
+                await { app.store.inOrder {}.await() }
+                compose.waitForIdle()
+                val row = app.entryRows().last()
+                assertEquals("$leftover", 30, row.trashDaysLeft)
+                assertEquals("저장하지 못했던 글도 함께 옮긴다", leftover ?: text, row.content)
+                assertEquals(emptyList<String>(), app.draftTexts())
+            }
+        }
+        inApp { waitForText("이 날 쓴 일기가 없어요.") }
+        assertEquals(listOf(30, 30), app.entryRows().map { it.trashDaysLeft })
+    }
+
+    @Test
+    fun `먼저 나간 뒤 같은 일기를 다시 열면 늦은 저장까지 반영된 글을 고치고 버리면 그 글로 돌아간다`() {
+        app.addEntry("2027-01-15", "원래 일기")
+        val uid = app.entryRows().single().uid
+        inApp { scenario ->
+            val gate = editWhileBusy("원래 일기") {
+                check(app.store.putDraft(uid, LocalDate.of(2027, 1, 15), "고치다 만 글"))
+            }
+            leaveEarly(scenario)
+            click("수정")
+            waitUntil { writeScreenShown() }
+            gate.complete(Unit)
+            waitUntil { hasEditor() }
+            assertEquals("고치다 만 글", editor.text())
+            await { app.store.inOrder {}.await() }
+            assertEquals(listOf("고치다 만 글"), app.entryRows().map { it.content })
+            assertEquals("다시 연 화면만 이 글을 맡는다", setOf(uid), app.store.openUids)
+
+            editor.performTextInput(" 더")
+            letDraftRun()
+            assertEquals(1, app.draftTexts().size)
+            click("취소")
+            click("버리기")
+            waitForText("수정")
+            waitForText("고치다 만 글")
+            assertEquals(listOf("고치다 만 글"), app.entryRows().map { it.content })
+            assertEquals(emptyList<String>(), app.draftTexts())
+            assertEquals(emptySet<String>(), app.store.openUids)
+        }
+    }
+
+    /** 글을 읽지 못한 채 1초를 넘겨 읽기 화면으로 먼저 돌아온다. */
+    private fun leaveEarly(scenario: ActivityScenario<MainActivity>) {
+        scenario.pressBack()
+        passTime(1_100)
+        waitUntil { exists("수정") && !writeScreenShown() }
+        waitUntil { compose.onAllNodesWithContentDescription("뒤로 가기").fetchSemanticsNodes().size == 1 }
+    }
+
+    @Test
     fun `빈 새 일기를 여는 사이에 나가면 아무것도 남지 않고 메인으로 온다`() {
         for (slow in listOf(false, true)) inApp { scenario ->
             waitForText("오늘 일기 쓰기")

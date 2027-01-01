@@ -72,6 +72,9 @@ sealed interface RestoreFailure {
 
     /** 파일은 괜찮지만 폰에 저장하지 못했다. */
     data object NotSaved : RestoreFailure
+
+    /** 일기 파일이 손상되어 앱을 다시 켜야 한다. 아무것도 바꾸지 않았다. */
+    data object DiaryDamaged : RestoreFailure
 }
 
 /** 메시지에 파일의 내용을 넣지 않는다. */

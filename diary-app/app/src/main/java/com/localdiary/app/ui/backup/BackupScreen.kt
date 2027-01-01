@@ -244,6 +244,7 @@ private fun reasonText(resources: Resources, reason: RestoreFailure): String = w
     RestoreFailure.TooLarge -> resources.getString(R.string.import_too_large)
     RestoreFailure.CannotOpen -> resources.getString(R.string.import_cannot_open)
     RestoreFailure.NotSaved -> resources.getString(R.string.import_failed)
+    RestoreFailure.DiaryDamaged -> resources.getString(R.string.damage_found)
 }
 
 @Composable

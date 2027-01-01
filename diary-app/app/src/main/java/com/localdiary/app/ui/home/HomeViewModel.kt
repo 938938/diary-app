@@ -11,6 +11,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.localdiary.app.data.DamageGuard
 import com.localdiary.app.data.DiaryStore
 import com.localdiary.app.data.DiaryTime
 import com.localdiary.app.data.Entry
@@ -18,6 +19,7 @@ import com.localdiary.app.diaryApp
 import com.localdiary.app.ui.Notices
 import com.localdiary.app.ui.Routes
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
@@ -37,6 +39,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.LocalDate
 import java.time.YearMonth
@@ -53,6 +56,7 @@ class HomeViewModel(
     handle: SavedStateHandle,
     private val store: DiaryStore,
     private val time: DiaryTime,
+    private val damage: DamageGuard,
     notices: Notices,
 ) : ViewModel() {
     private val saved: Bundle? = handle[SAVED]
@@ -119,6 +123,14 @@ class HomeViewModel(
             .flatMapLatest { oldest -> if (oldest == null) flowOf(false) else time.watchPassed(oldest, BACKUP_PERIOD) }
             .catch { emit(false) }
     }.stateIn(viewModelScope, SharingStarted.Lazily, false)
+
+    /** 손상된 일기 파일을 옮겼다는 안내. 사용자가 확인할 때까지 켤 때마다 보여준다. */
+    val fileMoved: StateFlow<Boolean> = damage.moved
+
+    /** 안내를 읽었다. */
+    fun onFileMovedRead() {
+        store.scope.launch { withContext(Dispatchers.IO) { damage.markRead() } }
+    }
 
     init {
         handle.setSavedStateProvider(SAVED) {
@@ -218,7 +230,9 @@ class HomeViewModel(
         private const val INPUT_UID = "input_uid"
 
         val Factory = viewModelFactory {
-            initializer { HomeViewModel(createSavedStateHandle(), diaryApp.store, diaryApp.time, diaryApp.notices) }
+            initializer {
+                HomeViewModel(createSavedStateHandle(), diaryApp.store, diaryApp.time, diaryApp.damage, diaryApp.notices)
+            }
         }
     }
 }
