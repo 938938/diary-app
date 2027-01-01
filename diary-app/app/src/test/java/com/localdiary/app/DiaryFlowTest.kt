@@ -1,20 +1,9 @@
 package com.localdiary.app
 
-import android.os.Bundle
-import android.os.Parcel
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher.Companion.keyIsDefined
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -22,37 +11,21 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.lifecycle.Lifecycle
-import androidx.test.core.app.ActivityScenario
 import com.localdiary.app.data.DiaryDatabase
 import com.localdiary.app.data.MAX_ENTRY_LENGTH
-import com.localdiary.app.data.Writing
 import java.time.Duration
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /** 앱을 실제로 켜서 사용자가 누르는 대로 따라간다. 결과는 DB의 행으로 확인한다. */
 @RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(application = TestDiaryApp::class)
-class DiaryFlowTest {
-    @get:Rule
-    val compose = createEmptyComposeRule()
-
-    private val app = RuntimeEnvironment.getApplication() as TestDiaryApp
-    private val editor get() = compose.onNode(hasSetTextAction())
-
+class DiaryFlowTest : AppTest() {
     // 쓰기
 
     @Test
@@ -112,8 +85,11 @@ class DiaryFlowTest {
             click("저장")
             waitForHome()
             assertEquals("2027-12-31", app.entryRows().single().date)
-            // 이제 메인은 새 날이다. 여기서 쓰면 새 날의 일기가 된다.
-            waitForText("2028년 1월 1일 (토)")
+            // 메인은 쓰던 날짜에 머물러 방금 쓴 일기를 보여준다. 오늘로 옮기면 새 날의 일기를 쓴다.
+            waitForText("해를 넘긴 일기")
+            waitForText("2027년 12월 31일 일기 쓰기")
+            click("오늘")
+            waitForText("1월 1일 (토) · 오늘")
             openNewEntry()
             editor.performTextInput("새해 일기")
             click("저장")
@@ -283,7 +259,7 @@ class DiaryFlowTest {
 
         waitForText("수정")
         waitForText("첫 줄\n둘째 줄\n셋째 줄\n넷째 줄\n다섯째 줄")
-        compose.onNodeWithText("2027년 1월 15일 (금)").assertExists()
+        compose.onNodeWithText("2027년 1월 15일 (금) 오전 9:00").assertExists()
         scenario.pressBack()
         waitForHome()
         assertEquals(1, app.entryRows().size)
@@ -416,46 +392,34 @@ class DiaryFlowTest {
     @Test
     fun `시스템이 화면을 없앴다가 되살려도 10만 자가 그대로이고 상태에는 본문이 없다`() {
         val long = "가나다라마\n".repeat(MAX_ENTRY_LENGTH / 6)
-        val first = Robolectric.buildActivity(MainActivity::class.java).setup()
-        waitForHome()
-        openNewEntry()
-        editor.performTextInput(long)
-        val state = Bundle()
-        first.pause().stop().saveInstanceState(state).destroy()
+        throughSystemKill(
+            before = {
+                openNewEntry()
+                editor.performTextInput(long)
+            },
+        ) { state ->
+            assertTrue("상태 크기 ${state.size}", state.size < 20_000)
+            waitUntil { hasEditor() }
+            assertEquals(long, editor.text())
+            assertEquals("아직 일기로 저장하지 않는다", emptyList<Any>(), app.entryRows())
 
-        val bytes = Parcel.obtain().run {
-            writeBundle(state)
-            marshall().also { recycle() }
+            editor.performTextInput("끝")
+            click("저장")
+            waitForHome()
+            assertEquals(listOf(long + "끝"), app.entryRows().map { it.content })
+            assertEquals(emptyList<String>(), app.draftTexts())
         }
-        assertTrue("상태 크기 ${bytes.size}", bytes.size < 20_000)
-
-        val restored = Parcel.obtain().run {
-            unmarshall(bytes, 0, bytes.size)
-            setDataPosition(0)
-            readBundle(MainActivity::class.java.classLoader).also { recycle() }
-        }
-        val second = Robolectric.buildActivity(MainActivity::class.java).setup(restored)
-        waitUntil { hasEditor() }
-        assertEquals(long, editor.text())
-        assertEquals("아직 일기로 저장하지 않는다", emptyList<Any>(), app.entryRows())
-
-        editor.performTextInput("끝")
-        click("저장")
-        waitForHome()
-        assertEquals(listOf(long + "끝"), app.entryRows().map { it.content })
-        assertEquals(emptyList<String>(), app.draftTexts())
-        second.pause().stop().destroy()
     }
 
     // 색
 
     @Test
-    @Config(qualifiers = "notnight")
+    @Config(qualifiers = "+notnight")
     fun `버튼 색은 밝은 모드의 설계와 같다`() =
         checkButtonColors(text = Color(0xFF1A1A1A), disabled = Color(0xFF8C8C8C), red = Color(0xFFB23A3A))
 
     @Test
-    @Config(qualifiers = "night")
+    @Config(qualifiers = "+night")
     fun `버튼 색은 어두운 모드의 설계와 같다`() =
         checkButtonColors(text = Color(0xFFEDEDED), disabled = Color(0xFF6E6E6E), red = Color(0xFFE8918B))
 
@@ -508,100 +472,5 @@ class DiaryFlowTest {
         val file = app.getDatabasePath(DiaryDatabase.FILE_NAME)
         file.parentFile!!.mkdirs()
         return ByteArray(8_192) { 'x'.code.toByte() }.also(file::writeBytes)
-    }
-
-    /** 앱을 새로 켜서 [test]를 실행하고 완전히 닫는다. */
-    private fun inApp(test: (ActivityScenario<MainActivity>) -> Unit) {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            waitForHome()
-            test(scenario)
-        }
-        await { app.store.inOrder {}.await() }
-    }
-
-    private fun openNewEntry() {
-        click("오늘 일기 쓰기")
-        waitUntil { hasEditor() }
-    }
-
-    private fun writeEntry(text: String) {
-        openNewEntry()
-        editor.performTextInput(text)
-        click("저장")
-        waitForHome()
-        waitForText(text)
-    }
-
-    private fun openEdit(text: String) {
-        click(text)
-        waitForText("수정")
-        click("수정")
-        waitUntil { hasEditor() }
-    }
-
-    private fun click(text: String) {
-        waitForText(text)
-        compose.onNodeWithText(text).performClick()
-    }
-
-    /** 쓰기 화면이 완전히 사라질 때까지 기다린다. 그전에는 입력칸의 글을 목록의 글로 착각할 수 있다. */
-    private fun waitForHome() {
-        waitForText("오늘 일기 쓰기")
-        waitUntil { !hasEditor() }
-    }
-
-    private fun hasEditor() = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
-
-    /** 화면 아래에 잠깐 나오는 안내만 찾는다. 화면에 적힌 같은 문구와 헷갈리지 않는다. */
-    private fun hasNotice(text: String) =
-        compose.onAllNodes(hasText(text) and hasAnyAncestor(keyIsDefined(SemanticsProperties.LiveRegion)))
-            .fetchSemanticsNodes().isNotEmpty()
-
-    private fun waitForNotice(text: String) = waitUntil { hasNotice(text) }
-
-    /** 입력이 멈춘 뒤의 임시 저장을 실행하고 끝나기를 기다린다. */
-    private fun letDraftRun() {
-        compose.waitForIdle()
-        passTime(Writing.DRAFT_IDLE_MILLIS)
-        await { app.store.inOrder {}.await() }
-        compose.waitForIdle()
-    }
-
-    private fun waitForText(text: String) = waitUntil { exists(text) }
-
-    private fun waitUntil(condition: () -> Boolean) = compose.waitUntil(timeoutMillis = 10_000) { condition() }
-
-    private fun exists(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-
-    private fun SemanticsNodeInteraction.text(): String =
-        fetchSemanticsNode().config[SemanticsProperties.EditableText].text
-
-    private fun SemanticsNodeInteraction.layout(): TextLayoutResult {
-        val results = mutableListOf<TextLayoutResult>()
-        val read = fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!
-        assertTrue(read(results))
-        return results.single()
-    }
-
-    private fun SemanticsNodeInteraction.color(): Color = layout().layoutInput.style.color
-
-    private fun SemanticsNodeInteraction.isEnabled(): Boolean =
-        fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled) == null
-
-    private fun ActivityScenario<MainActivity>.pressBack() {
-        compose.waitForIdle()
-        onActivity { it.onBackPressedDispatcher.onBackPressed() }
-    }
-
-    /** 홈 버튼을 눌러 화면이 가려진 상태. */
-    private fun ActivityScenario<MainActivity>.pressHome() {
-        compose.waitForIdle()
-        moveToState(Lifecycle.State.CREATED)
-        await { app.store.inOrder {}.await() }
-    }
-
-    private fun ActivityScenario<MainActivity>.hideAndShow() {
-        pressHome()
-        moveToState(Lifecycle.State.RESUMED)
     }
 }

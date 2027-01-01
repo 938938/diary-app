@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
@@ -51,6 +52,10 @@ class DiaryStore(
     val openUids: Set<String> get() = open.mapTo(mutableSetOf()) { it.uid }
 
     fun watchDate(date: LocalDate): Flow<List<Entry>> = entries.watchDate(date)
+
+    /** [from]부터 [to]까지 날짜마다 일기가 몇 개인지. */
+    fun watchCounts(from: LocalDate, to: LocalDate): Flow<Map<LocalDate, Int>> =
+        entries.watchCounts(from, to).map { days -> days.associate { it.date to it.count } }
 
     fun watch(uid: String): Flow<Entry?> = entries.watch(uid)
 

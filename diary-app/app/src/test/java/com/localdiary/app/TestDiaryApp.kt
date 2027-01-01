@@ -2,6 +2,7 @@ package com.localdiary.app
 
 import android.os.Looper
 import com.localdiary.app.data.DiaryTime
+import com.localdiary.app.data.SaveResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -10,8 +11,10 @@ import org.robolectric.Shadows.shadowOf
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.UUID
 
 val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
 
@@ -127,3 +130,13 @@ fun <T> await(block: suspend () -> T): T {
 
 /** 예약된 일의 시간을 흘려보낸다. */
 fun passTime(millis: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+
+/** 화면을 거치지 않고 일기를 넣는다. 화면과 같은 저장 함수를 쓰고, 1분 뒤로 시계를 옮겨 쓴 순서를 남긴다. */
+fun TestDiaryApp.addEntry(date: String, text: String) {
+    await {
+        val writing = store.startWriting(UUID.randomUUID().toString(), LocalDate.parse(date)) {}!!
+        writing.edit(text)
+        check(writing.save() == SaveResult.SAVED)
+    }
+    clock.advance(Duration.ofMinutes(1))
+}

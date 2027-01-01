@@ -25,20 +25,21 @@ class MainActivityTest {
     @Test
     @Config(qualifiers = "notnight")
     fun `밝은 설정이면 흰 화면에 어두운 막대 아이콘으로 켜진다`() {
-        assertEquals(Color(0xFFFFFFFF), centerPixel())
+        assertEquals(Color(0xFFFFFFFF), cornerPixel())
         assertBarIconsAreDark(true)
     }
 
     @Test
     @Config(qualifiers = "night")
     fun `어두운 설정이면 어두운 화면에 밝은 막대 아이콘으로 켜진다`() {
-        assertEquals(Color(0xFF121212), centerPixel())
+        assertEquals(Color(0xFF121212), cornerPixel())
         assertBarIconsAreDark(false)
     }
 
-    private fun centerPixel(): Color {
+    /** 실제 시계를 쓰는 테스트라 날짜에 따라 달력 모양이 다르다. 아무것도 그리지 않는 왼쪽 아래를 본다. */
+    private fun cornerPixel(): Color {
         val pixels = compose.onRoot().captureToImage().toPixelMap()
-        return pixels[pixels.width / 2, pixels.height / 2]
+        return pixels[2, pixels.height - 2]
     }
 
     private fun assertBarIconsAreDark(dark: Boolean) = compose.runOnIdle {

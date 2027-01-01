@@ -1,8 +1,12 @@
 package com.localdiary.app.data
 
 import java.time.Clock
+import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
+
+/** 일기를 쓸 수 있는 날짜(D16). 달력과 복구 검사가 함께 쓴다. */
+val DIARY_DATES: ClosedRange<LocalDate> = LocalDate.of(1900, 1, 1)..LocalDate.of(2100, 12, 31)
 
 /**
  * 지금 시각과 오늘 날짜. 필요한 순간마다 물어본다.
@@ -10,9 +14,12 @@ import java.time.ZoneId
  */
 class DiaryTime(
     private val clock: Clock = Clock.systemUTC(),
-    private val zone: () -> ZoneId = ZoneId::systemDefault,
+    val zone: () -> ZoneId = ZoneId::systemDefault,
 ) {
     fun now(): Long = clock.millis()
 
     fun today(): LocalDate = clock.instant().atZone(zone()).toLocalDate()
+
+    fun untilTomorrow(): Duration =
+        Duration.between(clock.instant(), today().plusDays(1).atStartOfDay(zone()).toInstant())
 }

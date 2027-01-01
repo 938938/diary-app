@@ -6,8 +6,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -18,6 +20,7 @@ import androidx.navigation.navArgument
 import com.localdiary.app.ui.editor.ReadScreen
 import com.localdiary.app.ui.editor.WriteScreen
 import com.localdiary.app.ui.home.HomeScreen
+import com.localdiary.app.ui.home.HomeViewModel
 import kotlinx.coroutines.flow.collectLatest
 import java.time.LocalDate
 import java.util.UUID
@@ -45,6 +48,11 @@ fun DiaryNavHost(notices: Notices) {
     val snackbar = remember { SnackbarHostState() }
     ShowNotices(notices, snackbar)
 
+    // 다른 화면이 메인 위에 열려 있을 때 날짜가 바뀌어도 알 수 있도록 화면 밖에서 지켜본다.
+    val home: HomeViewModel = viewModel(factory = HomeViewModel.Factory)
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { home.onHidden() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { home.onShown() }
+
     val uid = navArgument(Routes.UID) { type = NavType.StringType }
     val newDate = navArgument(Routes.NEW_DATE) {
         type = NavType.StringType
@@ -53,6 +61,7 @@ fun DiaryNavHost(notices: Notices) {
     NavHost(nav, startDestination = Routes.HOME) {
         composable(Routes.HOME) { here ->
             HomeScreen(
+                viewModel = home,
                 snackbar = snackbar,
                 onWrite = { date -> nav.goFrom(here, Routes.writeNew(date)) },
                 onRead = { nav.goFrom(here, Routes.read(it)) },

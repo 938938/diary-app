@@ -11,6 +11,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.localdiary.app.R
 import com.localdiary.app.data.DiaryStore
+import com.localdiary.app.data.DiaryTime
 import com.localdiary.app.data.MAX_ENTRY_LENGTH
 import com.localdiary.app.data.SaveResult
 import com.localdiary.app.data.Writing
@@ -20,6 +21,7 @@ import com.localdiary.app.ui.Routes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -35,13 +37,20 @@ data class WriteState(
 
 class Editor(val date: LocalDate, val text: TextFieldState)
 
-class WriteViewModel(handle: SavedStateHandle, private val store: DiaryStore, private val notices: Notices) :
-    ViewModel() {
+class WriteViewModel(
+    private val handle: SavedStateHandle,
+    private val store: DiaryStore,
+    private val time: DiaryTime,
+    private val notices: Notices,
+) : ViewModel() {
     private val _state = MutableStateFlow(WriteState())
     val state: StateFlow<WriteState> = _state.asStateFlow()
 
     // 본문은 SavedStateHandle에 넣지 않는다. 긴 글이 시스템의 한도를 넘으면 앱이 강제로 종료된다.
     private var writing: Writing? = null
+
+    /** 새 일기의 날짜. 있던 일기를 고치는 중이면 비어 있다. */
+    private val newDate: LocalDate? = handle.get<String>(Routes.NEW_DATE)?.let(LocalDate::parse)
 
     /** 길이 제한을 넘기는 입력은 잘라 넣지 않고 통째로 거부한다. */
     val inputLimit = InputTransformation {
@@ -55,11 +64,10 @@ class WriteViewModel(handle: SavedStateHandle, private val store: DiaryStore, pr
 
     init {
         val uid: String = checkNotNull(handle[Routes.UID])
-        val newDate = handle.get<String>(Routes.NEW_DATE)?.let(LocalDate::parse)
-        viewModelScope.launch { load(uid, newDate) }
+        viewModelScope.launch { load(uid) }
     }
 
-    private suspend fun load(uid: String, newDate: LocalDate?) {
+    private suspend fun load(uid: String) {
         val started = store.startWriting(uid, newDate) { notices.error(R.string.draft_failed) }
         if (started == null) {
             notices.error(R.string.load_failed)
@@ -72,9 +80,19 @@ class WriteViewModel(handle: SavedStateHandle, private val store: DiaryStore, pr
         snapshotFlow { text.text.toString() }.collect(started::edit)
     }
 
-    /** 화면이 가려질 때 부른다. */
-    fun saveDraftNow() {
+    fun onHidden() {
         currentWriting()?.saveDraftNow()
+        handle[LEFT_ON] = time.today().toString()
+    }
+
+    /** 다른 날 돌아왔을 때 아무것도 쓰지 않은 새 일기면 닫는다(설계 2.5). 글이 있으면 그대로 둔다. */
+    fun onShown() {
+        val leftOn = handle.remove<String>(LEFT_ON) ?: return
+        if (newDate == null || leftOn == time.today().toString()) return
+        viewModelScope.launch {
+            val editor = _state.first { it.editor != null || it.closed }.editor
+            if (editor?.text?.text?.isBlank() == true) saveAndClose()
+        }
     }
 
     /** `[저장]`과 뒤로 가기. 저장하고 닫는다. */
@@ -134,8 +152,10 @@ class WriteViewModel(handle: SavedStateHandle, private val store: DiaryStore, pr
     }
 
     companion object {
+        private const val LEFT_ON = "left_on"
+
         val Factory = viewModelFactory {
-            initializer { WriteViewModel(createSavedStateHandle(), diaryApp.store, diaryApp.notices) }
+            initializer { WriteViewModel(createSavedStateHandle(), diaryApp.store, diaryApp.time, diaryApp.notices) }
         }
     }
 }

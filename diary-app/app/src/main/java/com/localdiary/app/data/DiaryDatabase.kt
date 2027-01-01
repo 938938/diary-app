@@ -52,10 +52,20 @@ data class Draft(
     val updatedAt: Long,
 )
 
+/** 하루에 쓴 일기의 수. */
+data class DateCount(val date: LocalDate, val count: Int)
+
 @Dao
 interface EntryDao {
     @Query("SELECT * FROM entries WHERE trashDaysLeft IS NULL AND date = :date ORDER BY createdAt ASC, id ASC")
     fun watchDate(date: LocalDate): Flow<List<Entry>>
+
+    /** 일기가 없는 날은 나오지 않는다. */
+    @Query(
+        "SELECT date, COUNT(*) AS count FROM entries " +
+            "WHERE trashDaysLeft IS NULL AND date BETWEEN :from AND :to GROUP BY date",
+    )
+    fun watchCounts(from: LocalDate, to: LocalDate): Flow<List<DateCount>>
 
     @Query("SELECT * FROM entries WHERE trashDaysLeft IS NULL AND uid = :uid")
     fun watch(uid: String): Flow<Entry?>

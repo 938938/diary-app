@@ -41,7 +41,8 @@ fun WriteScreen(
     val editor = state.editor
 
     BackHandler(onBack = viewModel::saveAndClose)
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.saveDraftNow() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onHidden() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onShown() }
     if (state.closed) LaunchedEffect(Unit) { onClose() }
 
     DiaryScreen(

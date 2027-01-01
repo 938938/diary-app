@@ -1,6 +1,7 @@
 package com.localdiary.app.data
 
 import com.localdiary.app.TestDiaryApp
+import com.localdiary.app.addEntry
 import com.localdiary.app.await
 import com.localdiary.app.breakDraftWrites
 import com.localdiary.app.breakEntryWrites
@@ -537,6 +538,22 @@ class DiaryStoreTest {
         passTime(afterMillis)
         await { store.inOrder {}.await() }
         return app.draftTexts()
+    }
+
+    @Test
+    fun `날짜별 일기 수는 범위 안의 지우지 않은 일기만 센다`() {
+        for (date in listOf("2026-12-31", "2027-01-01", "2027-01-15", "2027-01-15", "2027-01-20", "2027-01-31", "2027-02-01")) {
+            app.addEntry(date, "일기")
+        }
+        val january = { await { store.watchCounts(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 31)).first() } }
+        fun counts(vararg days: Pair<Int, Int>) = days.associate { (day, count) -> LocalDate.of(2027, 1, day) to count }
+        assertEquals(counts(1 to 1, 15 to 2, 20 to 1, 31 to 1), january())
+
+        for (date in listOf("2027-01-15", "2027-01-20")) {
+            val uid = app.entryRows().first { it.date == date }.uid
+            await { store.moveToTrash(uid) }
+        }
+        assertEquals(counts(1 to 1, 15 to 1, 31 to 1), january())
     }
 
     private fun entriesOn(date: LocalDate) = await { store.watchDate(date).first() }

@@ -4,16 +4,38 @@
 
     <!-- java.time.format.DateTimeFormatter의 형식. 예: 2027년 1월 15일 (금) -->
     <string name="date_full">yyyy년 M월 d일 (E)</string>
+    <string name="date_this_year">M월 d일 (E)</string>
+    <string name="date_short">M월 d일</string>
+    <string name="date_short_with_year">yyyy년 M월 d일</string>
+    <string name="date_spoken">yyyy년 M월 d일 EEEE</string>
+    <string name="month">yyyy년 M월</string>
+    <string name="time_12">a h:mm</string>
+    <string name="time_24">HH:mm</string>
 
     <string name="back">뒤로 가기</string>
     <string name="load_failed">일기를 불러오지 못했어요.</string>
 
     <!-- 메인 -->
+    <string name="previous_month">이전 달</string>
+    <string name="next_month">다음 달</string>
+    <string name="today">오늘</string>
+    <string name="date_is_today">%1$s · 오늘</string>
+    <string name="empty_day">이 날 쓴 일기가 없어요.</string>
     <string name="write_today">오늘 일기 쓰기</string>
+    <string name="write_on">%1$s 일기 쓰기</string>
+    <!-- 화면 읽기 기능이 읽는 말 -->
+    <string name="entry_count">일기 %1$d개</string>
+    <string name="no_entries">일기 없음</string>
+    <string name="expand_calendar">한 달 펼치기</string>
+    <string name="collapse_calendar">한 주로 줄이기</string>
     <string name="leftover_saved">쓰다 만 일기를 저장했어요.</string>
     <string name="leftover_save_failed">쓰다 만 일기를 저장하지 못했어요. 글은 지우지 않았고, 앱을 다시 열 때 또 저장해 볼게요.</string>
 
     <!-- 읽기 -->
+    <!-- 예: 2027년 1월 15일 (금) 오후 9:30 -->
+    <string name="date_and_time">%1$s %2$s</string>
+    <!-- 예: 2027년 1월 16일 (토) 오전 9:10에 씀 -->
+    <string name="written_at">%1$s %2$s에 씀</string>
     <string name="edit">수정</string>
     <string name="delete">삭제</string>
     <string name="delete_question">이 일기를 삭제할까요? 휴지통에서 30일 동안 되살릴 수 있어요.</string>
