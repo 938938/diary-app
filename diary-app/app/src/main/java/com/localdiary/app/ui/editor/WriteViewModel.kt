@@ -168,7 +168,8 @@ class WriteViewModel(
         if (newDate == time.today() && !leaving) {
             val closed = _state.first { it.editor != null || it.closed }.closed
             // 기다리는 사이에 나가기를 눌렀다. 나중에 누른 것을 따른다.
-            if (closed) return false
+            // 위젯을 누르기 전에 이미 저장하거나 버려 닫히는 중이었으면 오늘의 새 일기로 이어 간다.
+            if (closed && leaving) return false
         }
         val state = _state.value
         val isTodaysNew = newDate != null && state.editor?.date == time.today()

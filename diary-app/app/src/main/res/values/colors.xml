@@ -4,4 +4,7 @@
     <color name="background">#FFFFFF</color>
     <color name="container">#F5F5F5</color>
     <color name="text">#1A1A1A</color>
+    <!-- 앱 아이콘. 홈 화면마다 다시 그리는 때가 달라 모드와 상관없이 같은 색을 쓴다. -->
+    <color name="icon_background">#1A1A1A</color>
+    <color name="icon_diary">#FFFFFF</color>
 </resources>

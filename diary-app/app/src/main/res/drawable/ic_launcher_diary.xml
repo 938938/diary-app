@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    줄이 그어진 일기장. 왼쪽의 세로줄은 책등이다. 줄은 그리지 않고 뚫어서 어떤 바탕과 색에서도 보인다.
+    어떤 모양으로 잘려도 남는 가운데 지름 66dp의 원 안에 있다.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="@color/icon_diary"
+        android:fillType="evenOdd"
+        android:pathData="M40,30H68A5,5 0 0 1 73,35V73A5,5 0 0 1 68,78H40A5,5 0 0 1 35,73V35A5,5 0 0 1 40,30ZM42,30H45V78H42ZM51.5,41H66.5A1.5,1.5 0 0 1 66.5,44H51.5A1.5,1.5 0 0 1 51.5,41ZM51.5,50.5H66.5A1.5,1.5 0 0 1 66.5,53.5H51.5A1.5,1.5 0 0 1 51.5,50.5ZM51.5,60H59.5A1.5,1.5 0 0 1 59.5,63H51.5A1.5,1.5 0 0 1 51.5,60Z" />
+</vector>

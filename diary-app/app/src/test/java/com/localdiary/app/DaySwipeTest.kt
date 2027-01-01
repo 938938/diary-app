@@ -446,7 +446,7 @@ class DaySwipeTest : HomeScreenTest() {
     @Test
     fun `새로 고른 날짜의 일기를 읽기 전에는 옆 날짜를 먼저 읽었어도 앞의 일기를 치우지 않는다`() {
         for (day in 10..28) app.addEntry("2027-01-$day", "${day}일의 일기")
-        val viewModel = HomeViewModel(SavedStateHandle(), app.store, app.time, app.damage, app.notices)
+        val viewModel = HomeViewModel(SavedStateHandle(), app.store, app.time, app.damage, app.theme, app.notices)
         val scope = CoroutineScope(Dispatchers.Main.immediate)
         scope.launch {
             viewModel.days.filter { it.isNotEmpty() }.collect { days ->

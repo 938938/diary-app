@@ -52,6 +52,12 @@
     <string name="this_month">이번 달</string>
     <string name="close">닫기</string>
 
+    <!-- 화면 모드 -->
+    <string name="theme">화면 모드</string>
+    <string name="theme_system">휴대폰 설정 따르기</string>
+    <string name="theme_light">밝게</string>
+    <string name="theme_dark">어둡게</string>
+
     <!-- 읽기 -->
     <!-- 예: 2027년 1월 15일 (금) 오후 9:30 -->
     <string name="date_and_time">%1$s %2$s</string>

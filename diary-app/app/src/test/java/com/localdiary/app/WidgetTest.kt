@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.ViewGroup
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher.Companion.expectValue
 import androidx.compose.ui.test.hasAnyAncestor
@@ -491,6 +492,93 @@ class WidgetTest : HomeScreenTest() {
         assertEquals(1, app.entryRows().size)
     }
 
+    @Test
+    fun `저장하거나 버린 뒤 키보드가 내려가기를 기다리는 사이에 누르면 오늘의 새 일기가 열린다`() {
+        for (way in listOf("위젯을 또 누름", "저장", "버리기")) for (times in listOf(1, 3)) inApp { scenario ->
+            openNewEntry()
+            editor.performTextInput("$way $times")
+            if (way == "위젯을 또 누름") {
+                click(TODAY)
+                waitForText("닫기")
+                compose.onNode(hasContentDescription("2027년 1월 14일", substring = true) and hasAnyAncestor(isDialog())).performClick()
+                waitForText("2027년 1월 14일 (목)")
+            }
+            if (way == "버리기") {
+                click("취소")
+                waitForText(way)
+            }
+            scenario.keyboardHeight(300)
+            frameByFrame {
+                if (way == "위젯을 또 누름") scenario.send() else pressing(way)()
+                // 키보드를 내리라고 한 것은 저장하거나 버리는 일이 끝났다는 뜻이다.
+                waitForHide(scenario)
+                repeat(times) {
+                    nextFrame()
+                    assertTrue("$way: 아직 닫히지 않은 때에 눌러야 한다", hasEditor() && !anyHome())
+                    scenario.send()
+                }
+                repeat(2) { nextFrame() }
+                scenario.keyboardHeight(0)
+            }
+            waitForToday()
+            scenario.backToToday()
+        }
+        assertEquals(
+            listOf("2027-01-14" to "위젯을 또 누름 1", "2027-01-14" to "위젯을 또 누름 3", "2027-01-15" to "저장 1", "2027-01-15" to "저장 3"),
+            contents(),
+        )
+    }
+
+    @Test
+    fun `저장하거나 버리는 사이에 시스템이 앱을 끝냈고 위젯을 눌러 되살려도 오늘의 새 일기가 열린다`() {
+        for (way in listOf("저장", "버리기")) {
+            val gate = CompletableDeferred<Unit>()
+            throughSystemKill(
+                before = {
+                    openNewEntry()
+                    editor.performTextInput("$way 누른 글")
+                    letDraftRun()
+                    if (way == "버리기") click("취소")
+                    waitForText(way)
+                    app.store.inOrder { gate.await() }
+                    click(way)
+                },
+                away = {
+                    gate.complete(Unit)
+                    await { app.store.inOrder {}.await() }
+                },
+                restoring = { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, Intent(press)) },
+            ) { waitForToday() }
+        }
+        assertEquals(listOf("저장 누른 글"), app.entryRows().map { it.content })
+    }
+
+    @Test
+    fun `글을 읽는 사이에 나가기를 먼저 눌렀으면 그 뒤에 누른 위젯을 따른다`() = inApp { scenario ->
+        val gate = hold()
+        click("오늘 일기 쓰기")
+        waitUntil { !anyHome() }
+        scenario.pressBack()
+        scenario.send()
+        gate.complete(Unit)
+        waitForToday()
+        scenario.backToToday()
+    }
+
+    @Test
+    fun `글을 읽는 사이에 위젯을 누르고 나서 나가기를 누르면 메인에 머문다`() = inApp { scenario ->
+        val gate = hold()
+        click("오늘 일기 쓰기")
+        waitUntil { !anyHome() }
+        scenario.send()
+        compose.waitForIdle()
+        scenario.pressBack()
+        gate.complete(Unit)
+        waitForHome()
+        compose.waitForIdle()
+        assertFalse(hasEditor())
+    }
+
     // 5, 6, 7: 날짜와 다시 열기
 
     @Test
@@ -770,6 +858,52 @@ class WidgetTest : HomeScreenTest() {
             app.backupFiles.contents.clear()
             scenario.pressBack()
             waitForHome()
+        }
+    }
+
+    // 앱 아이콘으로 다시 열기
+
+    /** 홈 화면의 앱 아이콘이 보내는 인텐트. */
+    private fun icon() = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        .setClass(app, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+
+    @Test
+    fun `파일 창 위에 하나 더 쌓인 메인은 아무 일도 시작하지 않고 닫힌다`() {
+        check(await { app.store.putDraft("left", LocalDate.of(2027, 1, 14), "쓰다 만 글") })
+        val checked = app.trashCheckedOnDisk()
+        val stacked = Robolectric.buildActivity(MainActivity::class.java, icon())
+        shadowOf(stacked.get()).setIsTaskRoot(false)
+        stacked.create()
+        assertTrue(stacked.get().isFinishing)
+        compose.waitForIdle()
+        await { app.store.inOrder {}.await() }
+        assertEquals("남은 글을 건드렸다", listOf("쓰다 만 글"), app.draftTexts())
+        assertEquals(emptyList<Row>(), app.entryRows())
+        assertEquals(checked, app.trashCheckedOnDisk())
+        assertEquals("화면을 만들었다", 0, stacked.get().findViewById<ViewGroup>(android.R.id.content).childCount)
+        // 시스템은 onCreate에서 닫은 화면을 보여주지 않고 바로 없앤다.
+        stacked.destroy()
+    }
+
+    @Test
+    fun `앱 아이콘, 위젯, 다른 앱에서 평소처럼 켜면 닫히지 않는다`() {
+        val ways = listOf(
+            icon() to true,
+            Intent(press) to true,
+            // 아래에 다른 화면이 있다. 위젯은 쓰기를 열어야 하고, 다른 앱이 자기 작업 안에서 켠 것은 닫으면 앱을 열 수 없다.
+            Intent(press) to false,
+            icon().setFlags(0) to false,
+            Intent().setClass(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) to false,
+        )
+        for ((intent, root) in ways) {
+            val activity = Robolectric.buildActivity(MainActivity::class.java, intent)
+            shadowOf(activity.get()).setIsTaskRoot(root)
+            activity.setup()
+            assertFalse("$intent", activity.get().isFinishing)
+            if (intent.action == WriteWidget.WRITE_TODAY) waitForToday() else waitForHome()
+            activity.pause().stop().destroy()
+            await { app.store.inOrder {}.await() }
         }
     }
 

@@ -12,6 +12,7 @@ import com.localdiary.app.data.DiaryStore
 import com.localdiary.app.data.DiaryTime
 import com.localdiary.app.data.Settings
 import com.localdiary.app.ui.Notices
+import com.localdiary.app.ui.theme.ThemeChoice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,6 +23,7 @@ open class DiaryApp : Application() {
     val damage by lazy { DamageGuard(this, time) }
     val database by lazy { DiaryDatabase.open(this, damage) }
     val settings by lazy { Settings(this) }
+    val theme by lazy { ThemeChoice(this, settings) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val store by lazy { DiaryStore(database, settings, time, damage, scope) }
     open val backupFiles: BackupFiles by lazy { DeviceBackupFiles(contentResolver) }

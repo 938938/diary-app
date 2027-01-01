@@ -2,11 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 일기가 구글 드라이브로 올라가지 않도록 자동 백업을 끈다. 인터넷·저장소 권한은 선언하지 않는다. -->
+    <!-- 일기가 구글 드라이브로 올라가지 않도록 자동 백업을 끈다. 인터넷·저장소 권한은 선언하지 않는다.
+         hasFragileUserData는 안드로이드 10부터 앱을 지울 때 일기를 남길지 묻게 한다(R18). -->
     <application
         android:name=".DiaryApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:hasFragileUserData="true"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.Diary"
         tools:targetApi="31">

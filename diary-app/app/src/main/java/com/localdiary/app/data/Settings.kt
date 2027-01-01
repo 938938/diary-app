@@ -2,9 +2,13 @@ package com.localdiary.app.data
 
 import android.content.Context
 import android.util.Log
+import androidx.core.content.edit
 import java.time.LocalDate
 
-/** 일기 DB와 따로 두는 설정(설계 4.6, 4.7). 파일을 읽고 쓰므로 메인 스레드에서 부르지 않는다. */
+/** 화면 모드(A12). [saved]는 설정 파일에 적는 값이라 바꾸지 않는다. */
+enum class ThemeMode(val saved: String) { SYSTEM("system"), LIGHT("light"), DARK("dark") }
+
+/** 일기 DB와 따로 두는 설정(설계 4.6, 4.7). 파일을 읽고 쓰므로, 화면 모드 말고는 메인 스레드에서 부르지 않는다. */
 class Settings(context: Context) {
     private val prefs by lazy { context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE) }
 
@@ -23,6 +27,13 @@ class Settings(context: Context) {
         attempt(false) { prefs.edit().putLong(LAST_BACKUP_AT, at).commit() }
     }
 
+    /** 첫 화면을 그리기 전에 알아야 해서 메인 스레드에서 읽는다. 기록이 없거나 모르는 값이면 휴대폰 설정을 따른다. */
+    fun themeMode(): ThemeMode = attempt(null) { prefs.getString(THEME_MODE, null) }
+        .let { saved -> ThemeMode.entries.find { it.saved == saved } ?: ThemeMode.SYSTEM }
+
+    /** 파일에는 뒤에서 쓴다. 쓰지 못하면 다음에 켤 때 앞의 모드로 돌아간다. */
+    fun recordThemeMode(mode: ThemeMode) = attempt(Unit) { prefs.edit { putString(THEME_MODE, mode.saved) } }
+
     private fun <T> attempt(onFailure: T, block: () -> T): T = try {
         block()
     } catch (e: RuntimeException) {
@@ -34,5 +45,6 @@ class Settings(context: Context) {
         const val FILE_NAME = "settings"
         const val TRASH_CHECKED_DATE = "trash_checked_date"
         const val LAST_BACKUP_AT = "last_backup_at"
+        const val THEME_MODE = "theme_mode"
     }
 }

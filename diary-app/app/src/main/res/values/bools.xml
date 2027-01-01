@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 안드로이드 11 이하의 시작 미리보기는 앱에서 고른 화면 모드를 모른다. 반대 모드가 번쩍이지 않게 끈다. -->
+    <bool name="hide_start_screen">true</bool>
+</resources>

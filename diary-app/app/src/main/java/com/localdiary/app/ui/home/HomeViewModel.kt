@@ -15,9 +15,11 @@ import com.localdiary.app.data.DamageGuard
 import com.localdiary.app.data.DiaryStore
 import com.localdiary.app.data.DiaryTime
 import com.localdiary.app.data.Entry
+import com.localdiary.app.data.ThemeMode
 import com.localdiary.app.diaryApp
 import com.localdiary.app.ui.Notices
 import com.localdiary.app.ui.Routes
+import com.localdiary.app.ui.theme.ThemeChoice
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -57,6 +59,7 @@ class HomeViewModel(
     private val store: DiaryStore,
     private val time: DiaryTime,
     private val damage: DamageGuard,
+    private val theme: ThemeChoice,
     notices: Notices,
 ) : ViewModel() {
     private val saved: Bundle? = handle[SAVED]
@@ -126,6 +129,11 @@ class HomeViewModel(
 
     /** 손상된 일기 파일을 옮겼다는 안내. 사용자가 확인할 때까지 켤 때마다 보여준다. */
     val fileMoved: StateFlow<Boolean> = damage.moved
+
+    val themeMode: StateFlow<ThemeMode> = theme.mode
+
+    /** 메인을 떠나지 않으므로 입력칸의 글은 저장하지 않고 그대로 둔다. */
+    fun chooseTheme(mode: ThemeMode) = theme.choose(mode)
 
     /** 안내를 읽었다. */
     fun onFileMovedRead() {
@@ -247,7 +255,14 @@ class HomeViewModel(
 
         val Factory = viewModelFactory {
             initializer {
-                HomeViewModel(createSavedStateHandle(), diaryApp.store, diaryApp.time, diaryApp.damage, diaryApp.notices)
+                HomeViewModel(
+                    createSavedStateHandle(),
+                    diaryApp.store,
+                    diaryApp.time,
+                    diaryApp.damage,
+                    diaryApp.theme,
+                    diaryApp.notices,
+                )
             }
         }
     }

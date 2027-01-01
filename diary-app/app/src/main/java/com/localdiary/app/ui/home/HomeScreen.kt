@@ -77,6 +77,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.localdiary.app.R
 import com.localdiary.app.data.Entry
+import com.localdiary.app.data.ThemeMode
 import com.localdiary.app.ui.DiaryIconButton
 import com.localdiary.app.ui.DiaryScreen
 import com.localdiary.app.ui.DiaryTextButton
@@ -113,6 +114,7 @@ fun HomeScreen(
     val shown = rememberShownDate(viewModel.swipe, days)
     val counts by viewModel.counts.collectAsStateWithLifecycle()
     val needsBackup by viewModel.needsBackup.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val fileMoved by viewModel.fileMoved.collectAsStateWithLifecycle()
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -142,11 +144,13 @@ fun HomeScreen(
                 calendar,
                 selected,
                 today,
+                themeMode,
                 isLeaving,
                 onToday = viewModel::selectToday,
                 onSearch = { viewModel.open(Routes.SEARCH) },
                 onTrash = { viewModel.open(Routes.TRASH) },
                 onBackup = { viewModel.open(Routes.BACKUP) },
+                onTheme = viewModel::chooseTheme,
             )
         },
         floatingButton = {
@@ -253,19 +257,24 @@ private fun MonthBar(
     calendar: CalendarState,
     selected: LocalDate,
     today: LocalDate,
+    themeMode: ThemeMode,
     isLeaving: () -> Boolean,
     onToday: () -> Unit,
     onSearch: () -> Unit,
     onTrash: () -> Unit,
     onBackup: () -> Unit,
+    onTheme: (ThemeMode) -> Unit,
 ) {
     val month = calendar.month
     val thisMonth = YearMonth.from(today)
     var choosing by rememberSaveable { mutableStateOf(false) }
+    // 모드를 고르면 화면이 다시 만들어지므로, 창이 그대로 떠 있으려면 기억해 두어야 한다.
+    var choosingTheme by rememberSaveable { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     if (isLeaving()) {
         SideEffect {
             choosing = false
+            choosingTheme = false
             menuOpen = false
         }
     }
@@ -275,7 +284,7 @@ private fun MonthBar(
             if (selected != today || month != thisMonth) DiaryTextButton(stringResource(R.string.today), onToday)
         }
         DiaryIconButton(R.drawable.ic_search, stringResource(R.string.search), onSearch)
-        MoreMenu(menuOpen, { menuOpen = it }, onTrash, onBackup)
+        MoreMenu(menuOpen, { menuOpen = it }, onTrash, onBackup, onTheme = { choosingTheme = true })
     }
     if (choosing) {
         MonthPicker(
@@ -288,11 +297,18 @@ private fun MonthBar(
             onDismiss = { choosing = false },
         )
     }
+    if (choosingTheme) ThemeDialog(themeMode, onChoose = onTheme, onDismiss = { choosingTheme = false })
 }
 
 /** 가끔 쓰는 것을 모아 둔 메뉴(D14). 그림자를 쓰지 않으므로 얇은 선으로 바탕과 구분한다. */
 @Composable
-private fun MoreMenu(open: Boolean, onOpen: (Boolean) -> Unit, onTrash: () -> Unit, onBackup: () -> Unit) {
+private fun MoreMenu(
+    open: Boolean,
+    onOpen: (Boolean) -> Unit,
+    onTrash: () -> Unit,
+    onBackup: () -> Unit,
+    onTheme: () -> Unit,
+) {
     Box {
         DiaryIconButton(R.drawable.ic_more, stringResource(R.string.more), onClick = { onOpen(true) })
         DropdownMenu(
@@ -301,7 +317,7 @@ private fun MoreMenu(open: Boolean, onOpen: (Boolean) -> Unit, onTrash: () -> Un
             shadowElevation = 0.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
-            for ((name, onClick) in listOf(R.string.trash to onTrash, R.string.backup to onBackup)) {
+            for ((name, onClick) in listOf(R.string.trash to onTrash, R.string.backup to onBackup, R.string.theme to onTheme)) {
                 DropdownMenuItem(
                     text = { Text(stringResource(name), style = MaterialTheme.typography.bodyLarge) },
                     onClick = {
