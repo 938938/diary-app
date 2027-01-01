@@ -15,6 +15,14 @@ class Settings(context: Context) {
     fun recordTrashChecked(date: LocalDate): Boolean =
         attempt(false) { prefs.edit().putString(TRASH_CHECKED_DATE, date.toString()).commit() }
 
+    /** 마지막으로 성공한 백업을 만든 시각. 화면에 보여주기만 한다. 이 폰에서 백업한 적이 없으면 `null`이다. */
+    fun lastBackupAt(): Long? = attempt(null) { if (LAST_BACKUP_AT in prefs) prefs.getLong(LAST_BACKUP_AT, 0) else null }
+
+    /** 기록하지 못해도 백업 파일은 온전하므로 실패를 알리지 않는다. */
+    fun recordLastBackup(at: Long) {
+        attempt(false) { prefs.edit().putLong(LAST_BACKUP_AT, at).commit() }
+    }
+
     private fun <T> attempt(onFailure: T, block: () -> T): T = try {
         block()
     } catch (e: RuntimeException) {
@@ -25,5 +33,6 @@ class Settings(context: Context) {
     companion object {
         const val FILE_NAME = "settings"
         const val TRASH_CHECKED_DATE = "trash_checked_date"
+        const val LAST_BACKUP_AT = "last_backup_at"
     }
 }

@@ -3,6 +3,9 @@ package com.localdiary.app
 import android.app.Application
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewmodel.CreationExtras
+import com.localdiary.app.data.Backup
+import com.localdiary.app.data.BackupFiles
+import com.localdiary.app.data.DeviceBackupFiles
 import com.localdiary.app.data.DiaryDatabase
 import com.localdiary.app.data.DiaryStore
 import com.localdiary.app.data.DiaryTime
@@ -17,9 +20,10 @@ open class DiaryApp : Application() {
     open val time = DiaryTime()
     val database by lazy { DiaryDatabase.open(this) }
     val settings by lazy { Settings(this) }
-    val store by lazy {
-        DiaryStore(database, settings, time, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
-    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val store by lazy { DiaryStore(database, settings, time, scope) }
+    open val backupFiles: BackupFiles by lazy { DeviceBackupFiles(contentResolver) }
+    val backup by lazy { Backup(store, settings, backupFiles, time, scope) }
     val notices = Notices()
 }
 

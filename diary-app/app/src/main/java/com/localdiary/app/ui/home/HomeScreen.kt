@@ -123,6 +123,7 @@ fun HomeScreen(
                 onToday = viewModel::selectToday,
                 onSearch = { viewModel.open(Routes.SEARCH) },
                 onTrash = { viewModel.open(Routes.TRASH) },
+                onBackup = { viewModel.open(Routes.BACKUP) },
             )
         },
         floatingButton = {
@@ -231,6 +232,7 @@ private fun MonthBar(
     onToday: () -> Unit,
     onSearch: () -> Unit,
     onTrash: () -> Unit,
+    onBackup: () -> Unit,
 ) {
     val month = calendar.month
     val thisMonth = YearMonth.from(today)
@@ -241,7 +243,7 @@ private fun MonthBar(
             if (selected != today || month != thisMonth) DiaryTextButton(stringResource(R.string.today), onToday)
         }
         DiaryIconButton(R.drawable.ic_search, stringResource(R.string.search), onSearch)
-        MoreMenu(onTrash)
+        MoreMenu(onTrash, onBackup)
     }
     if (choosing) {
         MonthPicker(
@@ -258,7 +260,7 @@ private fun MonthBar(
 
 /** 가끔 쓰는 것을 모아 둔 메뉴(D14). 그림자를 쓰지 않으므로 얇은 선으로 바탕과 구분한다. */
 @Composable
-private fun MoreMenu(onTrash: () -> Unit) {
+private fun MoreMenu(onTrash: () -> Unit, onBackup: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         DiaryIconButton(R.drawable.ic_more, stringResource(R.string.more), onClick = { open = true })
@@ -268,13 +270,15 @@ private fun MoreMenu(onTrash: () -> Unit) {
             shadowElevation = 0.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.trash), style = MaterialTheme.typography.bodyLarge) },
-                onClick = {
-                    open = false
-                    onTrash()
-                },
-            )
+            for ((name, onClick) in listOf(R.string.trash to onTrash, R.string.backup to onBackup)) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(name), style = MaterialTheme.typography.bodyLarge) },
+                    onClick = {
+                        open = false
+                        onClick()
+                    },
+                )
+            }
         }
     }
 }

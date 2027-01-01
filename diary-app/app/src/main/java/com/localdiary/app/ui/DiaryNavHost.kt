@@ -17,6 +17,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.localdiary.app.ui.backup.BackupScreen
 import com.localdiary.app.ui.editor.ReadScreen
 import com.localdiary.app.ui.editor.WriteScreen
 import com.localdiary.app.ui.home.HomeScreen
@@ -36,6 +37,7 @@ object Routes {
     const val READ = "read/{$UID}"
     const val SEARCH = "search"
     const val TRASH = "trash"
+    const val BACKUP = "backup"
     const val WRITE = "write/{$UID}?$NEW_DATE={$NEW_DATE}"
 
     fun read(uid: String) = "read/$uid"
@@ -94,6 +96,7 @@ fun DiaryNavHost(notices: Notices) {
                 onClose = { nav.close(here) },
             )
         }
+        composable(Routes.BACKUP) { here -> BackupScreen(snackbar = snackbar, onClose = { nav.close(here) }) }
         composable(Routes.WRITE, listOf(uid, newDate)) { here ->
             WriteScreen(snackbar = snackbar, onShowDate = home::select, onClose = { nav.close(here) })
         }

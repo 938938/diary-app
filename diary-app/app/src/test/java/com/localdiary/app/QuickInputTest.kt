@@ -1125,11 +1125,13 @@ class QuickInputTest : HomeScreenTest() {
         "일기" to Leave({ click("지난 일기") }, staysHome = false) { waitForText("수정") },
         "검색" to Leave({ compose.onNodeWithContentDescription("검색").performClick() }, staysHome = false) { waitForText(SEARCH_GUIDE) },
         "휴지통" to Leave({ openTrash() }, staysHome = false) { waitForText("휴지통이 비어 있어요.") },
+        "백업·복구" to Leave({ pressBackupMenu() }, staysHome = false) { waitForText("백업 파일 만들기") },
         "뒤로 가기" to Leave({ it.pressBack() }) { waitUntil { selectedDay().startsWith("2027년 1월 8일") } },
     )
 
     /** 메인 위에 [leaves]가 여는 화면이 있는지. */
-    private fun elsewhere() = exists("수정") || exists("휴지통이 비어 있어요.") || exists(SEARCH_GUIDE)
+    private fun elsewhere() = exists("수정") || exists("휴지통이 비어 있어요.") || exists(SEARCH_GUIDE) ||
+        exists("백업 파일 만들기")
 
     private fun type(text: String) {
         waitUntil { hasQuick() }

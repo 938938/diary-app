@@ -190,6 +190,17 @@ abstract class HomeScreenTest : AppTest() {
         click("휴지통")
     }
 
+    /** 메인의 `⋮` 메뉴에서 "백업·복구"를 누른다. 쓰던 글을 저장하지 못하면 열리지 않는다. */
+    protected fun pressBackupMenu() {
+        compose.onNodeWithContentDescription("메뉴").performClick()
+        click("백업·복구")
+    }
+
+    protected fun openBackup() {
+        pressBackupMenu()
+        waitForText("백업 파일 만들기")
+    }
+
     protected fun openSearch() {
         compose.onNodeWithContentDescription("검색").performClick()
         waitUntil { hasEditor() }

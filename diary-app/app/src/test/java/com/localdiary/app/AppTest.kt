@@ -55,12 +55,14 @@ abstract class AppTest {
 
     /**
      * 앱을 쓰다가 시스템이 화면을 없앤 뒤 저장된 상태로 되살린다. [away]는 그 사이에 일어난 일이다.
+     * [restoring]은 되살아난 화면이 준비되기 전에 시스템이 하는 일이다.
      * [again]을 주면 되살아난 화면이 그만큼 준비되기를 기다렸다가 그대로 둔 채 한 번 더 없애고 되살린다.
      */
     protected fun throughSystemKill(
         before: (MainActivity) -> Unit,
         away: () -> Unit = {},
         again: (() -> Boolean)? = null,
+        restoring: (MainActivity) -> Unit = {},
         after: (state: ByteArray) -> Unit,
     ) {
         val first = Robolectric.buildActivity(MainActivity::class.java).setup()
@@ -69,6 +71,7 @@ abstract class AppTest {
         var state = first.killBySystem()
         away()
         var restored = restore(state)
+        restoring(restored.get())
         if (again != null) {
             waitUntil(again)
             state = restored.killBySystem()

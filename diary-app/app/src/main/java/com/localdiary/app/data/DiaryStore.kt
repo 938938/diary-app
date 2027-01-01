@@ -80,6 +80,8 @@ class DiaryStore(
 
     fun watchTrash(): Flow<List<Entry>> = entries.watchTrash()
 
+    fun watchCount(): Flow<EntryCount> = entries.watchCount()
+
     /** [query]가 본문에 있는 일기를 최근 날짜부터. [query]는 [searchQuery]를 거친 비어 있지 않은 글자다. */
     fun watchMatches(query: String): Flow<List<FoundEntry>> = entries.watchMatches(likePattern(query))
 
@@ -178,6 +180,48 @@ class DiaryStore(
     }
 
     /**
+     * 백업할 일기를 휴지통까지 하나씩 [write]에 넘긴다. 넘기는 동안 일기가 바뀌지 않는다. 읽지 못하면 오류를 던진다.
+     * 앞에서 일기로 저장하지 못한 글은 다시 저장해 보고, 그래도 안 되면 저장했을 때의 모습으로 넘긴다. 백업에서 빠지지 않게 한다.
+     */
+    suspend fun exportEntries(write: (Entry) -> Unit) {
+        saveLeftovers(except = emptySet())
+        inOrder {
+            val skip = openUids
+            db.withTransaction {
+                val unsaved = drafts.all().filter { it.uid !in skip }.associateByTo(LinkedHashMap()) { it.uid }
+                for (uid in entries.allUids()) {
+                    val saved = checkNotNull(entries.find(uid))
+                    write(unsaved.remove(uid)?.let { entryOf(it, saved) } ?: saved)
+                }
+                unsaved.values.forEach { draft -> entryOf(draft, saved = null)?.let(write) }
+            }
+        }.await()
+    }
+
+    /** 확인까지 끝난 백업에 든 일기를 표시한다. 백업하는 사이에 고친 일기는 그대로 둔다. [written]은 uid와 그때의 `updatedAt`이다. */
+    suspend fun markBackedUp(written: Map<String, Long>) = inOrder {
+        attempt(Unit) {
+            db.withTransaction { for ((uid, updatedAt) in written) entries.markBackedUp(uid, updatedAt) }
+        }
+    }.await()
+
+    /**
+     * 백업 파일의 일기를 합친다(설계 5장). 살아 있는 일기를 지우거나 휴지통으로 옮기지 않는다.
+     * 하나라도 실패하면 아무것도 바꾸지 않고 `null`을 돌려준다. 휴지통의 날을 세지 못했을 때도 삭제할 때처럼 그만둔다.
+     */
+    suspend fun merge(backup: List<BackupEntry>): MergeResult? = inOrder {
+        if (!countTrashDays()) return@inOrder null
+        val skip = openUids
+        attempt(null) {
+            db.withTransaction {
+                // 저장하지 못한 글이 남아 있으면 먼저 일기로 만들어 함께 견준다. 두면 다음에 앱을 켤 때 복구한 더 최신 글을 덮어쓴다.
+                drafts.all().filter { it.uid !in skip }.forEach { saveAsEntry(it) }
+                backup.fold(MergeResult()) { result, entry -> mergeEntry(entry, result) }
+            }
+        }
+    }.await()
+
+    /**
      * 앱 범위에서 부른 순서대로 하나씩 실행한다. 부른 화면이 닫혀도 끝까지 간다.
      * UNDISPATCHED여야 부르는 순간에 차례를 잡는다. 기본값이면 나중에 부른 일이 먼저 실행될 수 있다.
      */
@@ -241,45 +285,83 @@ class DiaryStore(
         }
     }
 
-    /** 일기로 저장하는 규칙은 여기 하나뿐이다(설계 4.2). 트랜잭션 안에서 부른다. */
+    private suspend fun mergeEntry(file: BackupEntry, result: MergeResult): MergeResult {
+        val content = normalizeDiaryText(file.content)
+        val mine = entries.find(file.uid)
+        // SQLite는 맨 앞의 U+FEFF를 글자가 아닌 표시로 보고 버리고, U+FFFE면 글 전체를 뒤집어 읽는다. 하나 더 붙여 그것을 버리게 한다.
+        val stored = if (content[0] == '\uFEFF' || content[0] == '\uFFFE') "\uFEFF$content" else content
+        if (mine == null) {
+            entries.insert(
+                Entry(
+                    uid = file.uid,
+                    date = file.date,
+                    content = stored,
+                    createdAt = file.createdAt,
+                    updatedAt = file.updatedAt,
+                    trashDaysLeft = if (file.trashed) TRASH_DAYS else null,
+                    backedUp = true,
+                ),
+            )
+            return result.copy(added = result.added + 1)
+        }
+        val sameText = mine.date == file.date && mine.content == content
+        val newer = file.updatedAt > mine.updatedAt
+        val latest = if (newer) {
+            mine.copy(date = file.date, content = stored, createdAt = file.createdAt, updatedAt = file.updatedAt)
+        } else {
+            mine
+        }
+        val merged = latest.copy(
+            // 한쪽이라도 지우지 않은 일기면 일기로 남긴다(D24).
+            trashDaysLeft = if (file.trashed) mine.trashDaysLeft else null,
+            backedUp = mine.backedUp || newer || sameText && file.updatedAt == mine.updatedAt,
+        )
+        if (merged != mine) entries.update(merged)
+        return when {
+            mine.trashDaysLeft != null && merged.trashDaysLeft == null -> result.copy(revived = result.revived + 1)
+            newer && !sameText -> result.copy(updated = result.updated + 1)
+            else -> result.copy(unchanged = result.unchanged + 1)
+        }
+    }
+
+    /** 일기로 저장하는 규칙은 [entryOf] 하나뿐이다(설계 4.2). 트랜잭션 안에서 부른다. */
     private suspend fun saveAsEntry(draft: Draft): SaveResult {
-        val content = normalizeDiaryText(draft.content)
         val saved = entries.find(draft.uid)
+        val entry = entryOf(draft, saved)
         val result = when {
-            content.isBlank() -> if (saved == null) SaveResult.EMPTY else SaveResult.KEPT_ORIGINAL
-            saved == null -> {
-                entries.insert(
-                    Entry(
-                        uid = draft.uid,
-                        date = draft.date,
-                        content = content,
-                        createdAt = draft.createdAt,
-                        updatedAt = draft.updatedAt,
-                    ),
-                )
+            entry == null -> if (saved == null) SaveResult.EMPTY else SaveResult.KEPT_ORIGINAL
+            entry == saved -> SaveResult.UNCHANGED
+            else -> {
+                if (saved == null) entries.insert(entry) else entries.update(entry)
                 SaveResult.SAVED
             }
-            content != saved.content || draft.date != saved.date -> {
-                entries.update(
-                    saved.copy(
-                        date = draft.date,
-                        content = content,
-                        // 폰 시계가 뒤로 가도 나중에 고친 쪽이 복구할 때 이기게 한다.
-                        updatedAt = maxOf(draft.updatedAt, saved.updatedAt + 1),
-                        trashDaysLeft = null,
-                        backedUp = false,
-                    ),
-                )
-                SaveResult.SAVED
-            }
-            saved.trashDaysLeft != null -> {
-                entries.update(saved.copy(trashDaysLeft = null))
-                SaveResult.SAVED
-            }
-            else -> SaveResult.UNCHANGED
         }
         drafts.delete(draft.uid)
         return result
+    }
+
+    /** [draft]를 일기로 저장한 모습. [saved]는 지금 저장된 같은 일기다. 빈 글이라 저장할 것이 없으면 `null`이다. */
+    private fun entryOf(draft: Draft, saved: Entry?): Entry? {
+        val content = normalizeDiaryText(draft.content)
+        return when {
+            content.isBlank() -> null
+            saved == null -> Entry(
+                uid = draft.uid,
+                date = draft.date,
+                content = content,
+                createdAt = draft.createdAt,
+                updatedAt = draft.updatedAt,
+            )
+            content != saved.content || draft.date != saved.date -> saved.copy(
+                date = draft.date,
+                content = content,
+                // 폰 시계가 뒤로 가도 나중에 고친 쪽이 복구할 때 이기게 한다.
+                updatedAt = maxOf(draft.updatedAt, saved.updatedAt + 1),
+                trashDaysLeft = null,
+                backedUp = false,
+            )
+            else -> saved.copy(trashDaysLeft = null)
+        }
     }
 
     private inline fun <T> attempt(onFailure: T, block: () -> T): T = try {

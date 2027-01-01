@@ -84,6 +84,41 @@
     <string name="delete_forever_failed">완전히 삭제하지 못했어요. 폰의 저장 공간을 확인해 주세요.</string>
     <string name="trash_gone">휴지통에서 완전히 사라진 일기예요.</string>
 
+    <!-- 백업·복구 -->
+    <string name="backup">백업·복구</string>
+    <string name="backup_about">일기는 이 폰에만 저장됩니다.\n앱을 지우거나 폰을 잃어버리면 일기도 사라집니다.\n백업 파일을 만들어 폰이 아닌 곳에도 보관하세요.\n폰을 바꿀 때도 백업 파일로 옮겨야 합니다.</string>
+    <string name="backup_make">백업 파일 만들기</string>
+    <string name="backup_not_locked">백업 파일은 암호로 잠기지 않습니다.\n파일을 가진 사람은 누구나 일기를 읽을 수 있습니다.</string>
+    <string name="backup_last">마지막 백업: %1$s</string>
+    <string name="backup_never">이 폰에서 아직 백업하지 않았어요.</string>
+    <string name="backup_count">지금 일기 %1$d개, 휴지통 %2$d개</string>
+    <string name="backup_nothing">아직 백업할 일기가 없어요.</string>
+    <!-- 파일 저장 창에 미리 채우는 이름. 예: 일기백업-20270115-2130.json -->
+    <string name="backup_file_name">\'일기백업-\'yyyyMMdd-HHmm\'.json\'</string>
+    <string name="backup_working">백업하는 중이에요.</string>
+    <string name="backup_done">일기 %1$d개를 백업했어요.</string>
+    <string name="backup_done_with_trash">일기 %1$d개와 휴지통 %2$d개를 백업했어요.</string>
+    <string name="backup_failed">백업하지 못했어요. 방금 만든 파일은 쓰지 말고 다시 백업해 주세요.</string>
+    <string name="import_backup">백업 파일에서 복구하기</string>
+    <string name="import_about">지금 있는 일기는 지우지 않고 합칩니다.</string>
+    <string name="import_working">복구하는 중이에요.</string>
+    <!-- 예: 2027년 1월 15일 오후 9:30에 만든 백업이에요. -->
+    <string name="import_made_at">%1$s %2$s에 만든 백업이에요.</string>
+    <string name="import_holds">일기 %1$d개가 들어 있어요.</string>
+    <string name="import_holds_with_trash">일기 %1$d개와 휴지통 %2$d개가 들어 있어요.</string>
+    <string name="import_question">지금 있는 일기와 합칠까요? 백업한 뒤에 지운 일기는 다시 생겨요.</string>
+    <string name="import_merge">합치기</string>
+    <string name="import_done">새로 추가 %1$d개, 최신 내용으로 바뀜 %2$d개, 휴지통에서 되살림 %3$d개, 그대로 %4$d개</string>
+    <string name="import_nothing_changed">지금 있는 일기는 바뀌지 않았어요.</string>
+    <string name="import_not_backup">이 앱의 백업 파일이 아니에요.</string>
+    <string name="import_damaged">파일이 손상되어 읽을 수 없어요.</string>
+    <string name="import_newer">더 새로운 버전의 앱에서 만든 파일이에요. 앱을 업데이트해 주세요.</string>
+    <string name="import_bad_entry">파일의 %1$d번째 일기에 문제가 있어 복구하지 않았어요.</string>
+    <string name="import_too_large">파일이 너무 커서 읽을 수 없어요.</string>
+    <string name="import_cannot_open">파일을 열 수 없어요. 파일이 폰에 내려받아져 있는지 확인해 주세요.</string>
+    <string name="import_failed">복구하지 못했어요. 폰의 저장 공간을 확인해 주세요.</string>
+    <string name="no_file_picker">파일을 고르는 창을 열지 못했어요.</string>
+
     <!-- 쓰기 -->
     <string name="cancel">취소</string>
     <string name="save">저장</string>

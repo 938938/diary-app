@@ -95,6 +95,17 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE uid = :uid")
     suspend fun find(uid: String): Entry?
 
+    /** 휴지통의 일기까지 모두. 본문을 한꺼번에 읽으면 메모리가 모자랄 수 있어 [find]로 하나씩 읽는다. */
+    @Query("SELECT uid FROM entries ORDER BY date ASC, createdAt ASC, id ASC")
+    suspend fun allUids(): List<String>
+
+    @Query("SELECT COUNT(*) - COUNT(trashDaysLeft) AS entries, COUNT(trashDaysLeft) AS trashed FROM entries")
+    fun watchCount(): Flow<EntryCount>
+
+    /** 그 뒤에 고친 일기는 `updatedAt`이 달라 바뀌지 않는다. */
+    @Query("UPDATE entries SET backedUp = 1 WHERE uid = :uid AND updatedAt = :updatedAt AND backedUp = 0")
+    suspend fun markBackedUp(uid: String, updatedAt: Long)
+
     @Insert
     suspend fun insert(entry: Entry)
 

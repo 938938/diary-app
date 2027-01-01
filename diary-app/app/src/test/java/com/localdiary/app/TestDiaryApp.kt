@@ -1,6 +1,8 @@
 package com.localdiary.app
 
+import android.net.Uri
 import android.os.Looper
+import com.localdiary.app.data.BackupFiles
 import com.localdiary.app.data.DiaryTime
 import com.localdiary.app.data.SaveResult
 import com.localdiary.app.data.Settings
@@ -9,7 +11,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import org.robolectric.Shadows.shadowOf
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.InputStream
+import java.io.OutputStream
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -25,11 +31,37 @@ class TestDiaryApp : DiaryApp() {
     val clock = TestClock()
     var zone: ZoneId = SEOUL
     override val time = DiaryTime(clock) { zone }
+    override val backupFiles = TestBackupFiles()
 
     override fun onTerminate() {
         database.close()
         super.onTerminate()
     }
+}
+
+/** 메모리에 있는 백업 파일. [write]와 [read]를 바꿔 중간에 실패하는 저장소 앱을 흉내 낸다. */
+class TestBackupFiles : BackupFiles {
+    val contents = mutableMapOf<Uri, ByteArray>()
+
+    var write: (Uri) -> OutputStream = ::defaultWrite
+    var read: (Uri) -> InputStream = ::defaultRead
+
+    fun defaultWrite(file: Uri): OutputStream = object : ByteArrayOutputStream() {
+        override fun close() {
+            contents[file] = toByteArray()
+        }
+    }
+
+    fun defaultRead(file: Uri): InputStream = contents[file]?.inputStream() ?: throw FileNotFoundException()
+
+    fun reset() {
+        write = ::defaultWrite
+        read = ::defaultRead
+    }
+
+    override fun openWrite(file: Uri): OutputStream = write(file)
+
+    override fun openRead(file: Uri): InputStream = read(file)
 }
 
 /** 시작은 서울 시각으로 2027년 1월 15일 오전 9시. */

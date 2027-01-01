@@ -40,13 +40,13 @@ class TrashTest : HomeScreenTest() {
     // 메뉴
 
     @Test
-    fun `메뉴에는 휴지통만 있고 누르면 휴지통이 열리며 뒤로 가면 메인이다`() = inApp { scenario ->
+    fun `메뉴에는 휴지통과 백업·복구만 있고 휴지통을 누르면 휴지통이 열리며 뒤로 가면 메인이다`() = inApp { scenario ->
         assertFalse(exists("휴지통"))
         compose.onNodeWithContentDescription("메뉴").performClick()
         waitForText("휴지통")
         val items = compose.onAllNodes(hasAnyAncestor(isPopup()) and keyIsDefined(SemanticsProperties.Text))
             .fetchSemanticsNodes().flatMap { it.config[SemanticsProperties.Text] }.map { it.text }
-        assertEquals(listOf("휴지통"), items)
+        assertEquals(listOf("휴지통", "백업·복구"), items)
 
         // 뒤로 가기는 메뉴만 닫는다.
         compose.runOnUiThread { pressBackOnTopWindow() }

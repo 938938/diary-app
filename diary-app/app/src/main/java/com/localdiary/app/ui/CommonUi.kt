@@ -114,9 +114,14 @@ fun TopBarRow(content: @Composable RowScope.() -> Unit) {
 
 /** 왼쪽에 뒤로 가기와 [title], 오른쪽에 글자 버튼을 둔 맨 윗줄. */
 @Composable
-fun DiaryTopBar(onBack: () -> Unit, title: String = "", actions: @Composable RowScope.() -> Unit = {}) {
+fun DiaryTopBar(
+    onBack: () -> Unit,
+    title: String = "",
+    canGoBack: Boolean = true,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
     TopBarRow {
-        DiaryIconButton(R.drawable.ic_back, stringResource(R.string.back), onBack)
+        DiaryIconButton(R.drawable.ic_back, stringResource(R.string.back), onBack, enabled = canGoBack)
         if (title.isEmpty()) {
             Spacer(Modifier.weight(1f))
         } else {
