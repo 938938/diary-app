@@ -60,7 +60,7 @@ class WriteViewModel(handle: SavedStateHandle, private val store: DiaryStore, pr
     }
 
     private suspend fun load(uid: String, newDate: LocalDate?) {
-        val started = store.startWriting(uid, newDate)
+        val started = store.startWriting(uid, newDate) { notices.error(R.string.draft_failed) }
         if (started == null) {
             notices.error(R.string.load_failed)
             _state.update { it.copy(closed = true) }

@@ -16,13 +16,18 @@ class Writing internal constructor(
     text: String,
     private val originalDate: LocalDate,
     private val originalText: String,
+    private val onDraftFailed: () -> Unit,
 ) {
     var text = text
         private set
 
     /** 일기로 저장했거나 취소했으면 그 결과. 이 뒤에 오는 임시 저장은 모두 무시한다. */
     private var end: SaveResult? = null
+    private var closed = false
     private var draftIsOld = false
+
+    /** 저장하지 못한다는 것을 이미 알렸는지. 계속 실패해도 한 번만 알리고, 임시 저장에 성공하면 푼다. */
+    private var failureTold = false
     private var idleTimer: Job? = null
     private var busyTimer: Job? = null
 
@@ -37,7 +42,10 @@ class Writing internal constructor(
         scheduleDraft()
     }
 
+    /** 예약된 임시 저장도 여기를 거친다. */
     fun saveDraftNow() {
+        // 닫힌 글이 나중에 임시 저장되면, 같은 일기를 다시 열어 쓴 새 글을 옛 글로 덮어쓴다.
+        if (closed) return
         cancelTimers()
         store.inOrder { writeDraft() }
     }
@@ -51,6 +59,7 @@ class Writing internal constructor(
 
     /** 저장도 취소도 하지 않고 화면이 사라질 때 부른다. 글은 임시 글로 남아 다음에 일기가 된다. */
     fun close() {
+        closed = true
         cancelTimers()
         store.inOrder {
             writeDraft()
@@ -63,6 +72,8 @@ class Writing internal constructor(
         return store.inOrder {
             end ?: block().also { result ->
                 if (result == SaveResult.FAILED) {
+                    // 부른 쪽이 실패를 알린다. 아래에서 예약한 임시 저장도 실패할 때 그 안내를 덮지 않게 한다.
+                    failureTold = true
                     if (draftIsOld) scheduleDraft()
                 } else {
                     end = result
@@ -75,7 +86,13 @@ class Writing internal constructor(
     private suspend fun writeDraft() {
         if (end != null || !draftIsOld) return
         val written = text
-        if (store.putDraft(uid, date, written) && written == text) draftIsOld = false
+        if (store.putDraft(uid, date, written)) {
+            failureTold = false
+            if (written == text) draftIsOld = false
+        } else if (!failureTold) {
+            failureTold = true
+            onDraftFailed()
+        }
     }
 
     private fun scheduleDraft() {

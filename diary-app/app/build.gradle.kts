@@ -66,6 +66,9 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.maxHeapSize = "1g"
+                // JDK 17.0.21.1의 C2 컴파일러가 만든 SpannableStringInternal.getSpans 코드가 가끔 끝나지 않아
+                // 화면 테스트가 영원히 멈춘다. 테스트를 돌리는 JVM에서만 C2를 끈다. 폰은 이 JVM을 쓰지 않는다.
+                it.jvmArgs("-XX:TieredStopAtLevel=1")
                 // Robolectric이 JDK 17 이상에서 요구하는 설정: https://robolectric.org/getting-started/
                 it.jvmArgs(
                     "--add-opens=java.base/java.lang=ALL-UNNAMED",

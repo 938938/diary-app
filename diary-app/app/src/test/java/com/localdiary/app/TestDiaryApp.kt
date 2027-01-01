@@ -82,20 +82,35 @@ fun DiaryApp.draftTexts(): List<String> = database.openHelper.readableDatabase
     .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
 
 /** 저장 공간이 부족할 때처럼 일기를 쓰는 명령이 실패하게 한다. [only]를 주면 그 본문만 실패한다. */
-fun DiaryApp.breakEntryWrites(only: String? = null) {
+fun DiaryApp.breakEntryWrites(only: String? = null) = breakWrites("entries", only)
+
+fun DiaryApp.repairEntryWrites() = repairWrites("entries")
+
+/** 임시 저장이 실패하게 한다. */
+fun DiaryApp.breakDraftWrites() = breakWrites("drafts")
+
+fun DiaryApp.repairDraftWrites() = repairWrites("drafts")
+
+private fun DiaryApp.breakWrites(table: String, only: String? = null) {
     val condition = only?.let { "WHEN NEW.content = '$it'" }.orEmpty()
     for (action in listOf("INSERT", "UPDATE")) {
-        database.openHelper.writableDatabase.execSQL(
-            "CREATE TRIGGER broken_$action BEFORE $action ON entries $condition BEGIN SELECT RAISE(ABORT, 'full'); END",
+        execSql(
+            "CREATE TRIGGER broken_${table}_$action BEFORE $action ON $table $condition " +
+                "BEGIN SELECT RAISE(ABORT, 'full'); END",
         )
     }
 }
 
-fun DiaryApp.repairEntryWrites() {
-    for (action in listOf("INSERT", "UPDATE")) {
-        database.openHelper.writableDatabase.execSQL("DROP TRIGGER broken_$action")
-    }
+private fun DiaryApp.repairWrites(table: String) {
+    for (action in listOf("INSERT", "UPDATE")) execSql("DROP TRIGGER broken_${table}_$action")
 }
+
+/** [table]을 읽는 명령이 실패하게 한다. 들어 있는 내용은 그대로다. */
+fun DiaryApp.breakReads(table: String) = execSql("ALTER TABLE $table RENAME TO hidden_$table")
+
+fun DiaryApp.repairReads(table: String) = execSql("ALTER TABLE hidden_$table RENAME TO $table")
+
+private fun DiaryApp.execSql(sql: String) = database.openHelper.writableDatabase.execSQL(sql)
 
 /** 메인 스레드의 일을 처리하면서 [block]이 끝나기를 기다린다. 예약된 일의 시간은 흐르지 않는다. */
 @OptIn(ExperimentalCoroutinesApi::class)

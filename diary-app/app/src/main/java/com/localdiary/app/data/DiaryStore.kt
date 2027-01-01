@@ -58,8 +58,9 @@ class DiaryStore(
      * 글쓰기를 시작한다. 임시 글, 저장된 일기, 빈 글 순서로 찾아 채운다.
      * [newDate]는 새 일기의 날짜다. 고칠 일기가 없거나 읽지 못하면 `null`이다. 이때 빈 글로 열면 안 된다.
      * 그 위에 쓴 글이 저장되면서 읽지 못한 일기를 덮어쓴다.
+     * [onDraftFailed]는 임시 저장이 실패한 것을 사용자에게 알려야 할 때 부른다.
      */
-    suspend fun startWriting(uid: String, newDate: LocalDate?): Writing? = lock.withLock {
+    suspend fun startWriting(uid: String, newDate: LocalDate?, onDraftFailed: () -> Unit): Writing? = lock.withLock {
         attempt(null) {
             val draft = drafts.find(uid)
             val original = entries.find(uid)
@@ -72,6 +73,7 @@ class DiaryStore(
                     text = draft?.content ?: original?.content.orEmpty(),
                     originalDate = it,
                     originalText = original?.content.orEmpty(),
+                    onDraftFailed = onDraftFailed,
                 ).also(open::add)
             }
         }

@@ -6,11 +6,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher.Companion.keyIsDefined
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -24,6 +27,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import com.localdiary.app.data.DiaryDatabase
 import com.localdiary.app.data.MAX_ENTRY_LENGTH
+import com.localdiary.app.data.Writing
+import java.time.Duration
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,7 +41,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.time.Duration
 
 /** 앱을 실제로 켜서 사용자가 누르는 대로 따라간다. 결과는 DB의 행으로 확인한다. */
 @RunWith(RobolectricTestRunner::class)
@@ -150,6 +154,74 @@ class DiaryFlowTest {
         click("저장")
         waitForHome()
         assertEquals(listOf("저장되지 않은 글 더 쓴 글"), app.entryRows().map { it.content })
+    }
+
+    @Test
+    fun `임시 저장이 실패하면 한 번 알리고 글은 그대로 두며 다시 성공하면 저장한다`() = inApp {
+        val notice = "쓰던 글을 임시로 저장하지 못했어요. 폰의 저장 공간을 확인해 주세요."
+        app.breakDraftWrites()
+        openNewEntry()
+        editor.performTextInput("처음")
+        letDraftRun()
+        waitForNotice(notice)
+        assertEquals("처음", editor.text())
+
+        // 안내가 사라진 뒤 또 실패해도 다시 나오지 않는다.
+        compose.mainClock.advanceTimeBy(20_000)
+        waitUntil { !hasNotice(notice) }
+        editor.performTextInput(" 이어서")
+        letDraftRun()
+        assertFalse(hasNotice(notice))
+        assertEquals("처음 이어서", editor.text())
+        assertEquals(emptyList<String>(), app.draftTexts())
+
+        app.repairDraftWrites()
+        editor.performTextInput(" 끝까지")
+        letDraftRun()
+        assertEquals(listOf("처음 이어서 끝까지"), app.draftTexts())
+    }
+
+    @Test
+    fun `저장하지 못했다는 안내를 임시 저장 실패 안내가 덮지 않는다`() = inApp {
+        app.breakEntryWrites()
+        app.breakDraftWrites()
+        openNewEntry()
+        editor.performTextInput("저장되지 않은 글")
+        click("저장")
+        waitForNotice("저장하지 못했어요. 폰의 저장 공간을 확인해 주세요.")
+        letDraftRun()
+        assertTrue(hasNotice("저장하지 못했어요. 폰의 저장 공간을 확인해 주세요."))
+        assertEquals("저장되지 않은 글", editor.text())
+    }
+
+    // 읽지 못할 때
+
+    @Test
+    fun `손상된 파일로 켠 채 쓰기를 누르면 입력칸을 열지 않고 알린 뒤 메인에 있는다`() {
+        val damaged = damageDiaryFile()
+        inApp {
+            waitForText("일기를 불러오지 못했어요.")
+            // 같은 문구가 목록에도 있다. 쓰기 화면이 열렸다 닫힌 것은 아래에 잠깐 나오는 안내로 안다.
+            assertFalse(hasNotice("일기를 불러오지 못했어요."))
+            click("오늘 일기 쓰기")
+            waitForNotice("일기를 불러오지 못했어요.")
+            waitForHome()
+        }
+        assertArrayEquals(damaged, app.getDatabasePath(DiaryDatabase.FILE_NAME).readBytes())
+    }
+
+    @Test
+    fun `고칠 일기를 읽지 못하면 빈 입력칸을 열지 않고 알린 뒤 읽기 화면에 있는다`() = inApp {
+        writeEntry("원래 일기")
+        val before = app.entryRows()
+        click("원래 일기")
+        waitForText("수정")
+        app.breakReads("drafts")
+        click("수정")
+        waitForNotice("일기를 불러오지 못했어요.")
+        waitUntil { exists("수정") && !hasEditor() }
+        compose.onNodeWithText("원래 일기").assertExists()
+        assertEquals(before, app.entryRows())
     }
 
     // 취소
@@ -332,7 +404,7 @@ class DiaryFlowTest {
         openNewEntry()
         editor.performTextInput("돌리기 전")
         scenario.recreate()
-        waitUntil { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil { hasEditor() }
         editor.performTextInput(" 돌린 뒤")
         assertEquals("돌리기 전 돌린 뒤", editor.text())
         assertEquals(emptyList<Any>(), app.entryRows())
@@ -363,7 +435,7 @@ class DiaryFlowTest {
             readBundle(MainActivity::class.java.classLoader).also { recycle() }
         }
         val second = Robolectric.buildActivity(MainActivity::class.java).setup(restored)
-        waitUntil { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil { hasEditor() }
         assertEquals(long, editor.text())
         assertEquals("아직 일기로 저장하지 않는다", emptyList<Any>(), app.entryRows())
 
@@ -427,12 +499,15 @@ class DiaryFlowTest {
 
     @Test
     fun `일기 파일이 손상되면 빈 목록 대신 읽지 못했다고 알리고 파일을 그대로 둔다`() {
-        val file = app.getDatabasePath(DiaryDatabase.FILE_NAME)
-        val damaged = ByteArray(8_192) { 'x'.code.toByte() }
-        file.parentFile!!.mkdirs()
-        file.writeBytes(damaged)
+        val damaged = damageDiaryFile()
         inApp { waitForText("일기를 불러오지 못했어요.") }
-        assertArrayEquals(damaged, file.readBytes())
+        assertArrayEquals(damaged, app.getDatabasePath(DiaryDatabase.FILE_NAME).readBytes())
+    }
+
+    private fun damageDiaryFile(): ByteArray {
+        val file = app.getDatabasePath(DiaryDatabase.FILE_NAME)
+        file.parentFile!!.mkdirs()
+        return ByteArray(8_192) { 'x'.code.toByte() }.also(file::writeBytes)
     }
 
     /** 앱을 새로 켜서 [test]를 실행하고 완전히 닫는다. */
@@ -446,7 +521,7 @@ class DiaryFlowTest {
 
     private fun openNewEntry() {
         click("오늘 일기 쓰기")
-        waitUntil { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil { hasEditor() }
     }
 
     private fun writeEntry(text: String) {
@@ -461,7 +536,7 @@ class DiaryFlowTest {
         click(text)
         waitForText("수정")
         click("수정")
-        waitUntil { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil { hasEditor() }
     }
 
     private fun click(text: String) {
@@ -472,7 +547,24 @@ class DiaryFlowTest {
     /** 쓰기 화면이 완전히 사라질 때까지 기다린다. 그전에는 입력칸의 글을 목록의 글로 착각할 수 있다. */
     private fun waitForHome() {
         waitForText("오늘 일기 쓰기")
-        waitUntil { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
+        waitUntil { !hasEditor() }
+    }
+
+    private fun hasEditor() = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
+
+    /** 화면 아래에 잠깐 나오는 안내만 찾는다. 화면에 적힌 같은 문구와 헷갈리지 않는다. */
+    private fun hasNotice(text: String) =
+        compose.onAllNodes(hasText(text) and hasAnyAncestor(keyIsDefined(SemanticsProperties.LiveRegion)))
+            .fetchSemanticsNodes().isNotEmpty()
+
+    private fun waitForNotice(text: String) = waitUntil { hasNotice(text) }
+
+    /** 입력이 멈춘 뒤의 임시 저장을 실행하고 끝나기를 기다린다. */
+    private fun letDraftRun() {
+        compose.waitForIdle()
+        passTime(Writing.DRAFT_IDLE_MILLIS)
+        await { app.store.inOrder {}.await() }
+        compose.waitForIdle()
     }
 
     private fun waitForText(text: String) = waitUntil { exists(text) }

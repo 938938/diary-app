@@ -2,11 +2,21 @@ package com.localdiary.app.data
 
 import com.localdiary.app.TestDiaryApp
 import com.localdiary.app.await
+import com.localdiary.app.breakDraftWrites
 import com.localdiary.app.breakEntryWrites
+import com.localdiary.app.breakReads
 import com.localdiary.app.draftTexts
 import com.localdiary.app.entryRows
 import com.localdiary.app.passTime
+import com.localdiary.app.repairDraftWrites
 import com.localdiary.app.repairEntryWrites
+import com.localdiary.app.repairReads
+import java.text.Normalizer
+import java.time.Duration
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,10 +28,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.text.Normalizer
-import java.time.Duration
-import java.time.LocalDate
-import java.time.ZoneId
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = TestDiaryApp::class)
@@ -170,8 +176,24 @@ class DiaryStoreTest {
 
     @Test
     fun `없는 일기를 고치려 하면 빈 글로 열지 않는다`() {
-        assertNull(await { store.startWriting("없음", newDate = null) })
+        assertNull(open("없음"))
         assertEquals(emptySet<String>(), store.openUids)
+    }
+
+    @Test
+    fun `저장된 일기나 임시 글을 읽지 못하면 빈 글로 열지 않는다`() {
+        val uid = write("읽지 못할 일기")
+        putDraft("쓰던 글", "읽지 못할 임시 글")
+        for (table in listOf("entries", "drafts")) {
+            app.breakReads(table)
+            assertNull("$table: 저장된 일기", open(uid))
+            assertNull("$table: 새 일기", open("새 일기", newDate = day))
+            assertNull("$table: 임시 글", open("쓰던 글", newDate = day))
+            assertEquals(emptySet<String>(), store.openUids)
+            app.repairReads(table)
+        }
+        assertEquals("읽지 못할 일기", open(uid)?.text)
+        assertEquals("읽지 못할 임시 글", open("쓰던 글", newDate = day)?.text)
     }
 
     // 취소와 삭제
@@ -302,7 +324,7 @@ class DiaryStoreTest {
         val writing = start("마지막 글자까지")
         val reopened = await {
             writing.close()
-            store.startWriting(writing.uid, day)
+            store.startWriting(writing.uid, day, onDraftFailed = {})
         }
         assertEquals("마지막 글자까지", reopened?.text)
     }
@@ -337,6 +359,77 @@ class DiaryStoreTest {
         assertEquals(SaveResult.SAVED, await { writing.save() })
         assertEquals(listOf("일기"), app.entryRows().map { it.content })
         assertEquals(emptyList<String>(), settledDrafts())
+    }
+
+    // 임시 저장 실패를 알리기
+
+    @Test
+    fun `임시 저장이 계속 실패해도 한 번만 알리고 성공한 뒤 다시 실패하면 또 알린다`() {
+        app.breakDraftWrites()
+        val writing = start("가")
+        for (text in listOf("가나", "가나다")) {
+            assertEquals(emptyList<String>(), settledDrafts(afterMillis = 500))
+            assertEquals(1, draftFailures)
+            writing.edit(text)
+        }
+        writing.saveDraftAndWait()
+        assertEquals(1, draftFailures)
+        assertEquals("가나다", writing.text)
+
+        app.repairDraftWrites()
+        writing.saveDraftAndWait()
+        assertEquals("실패했던 글이 저장된다", listOf("가나다"), app.draftTexts())
+
+        app.breakDraftWrites()
+        writing.edit("가나다라")
+        assertEquals(listOf("가나다"), settledDrafts(afterMillis = 500))
+        assertEquals(2, draftFailures)
+    }
+
+    @Test
+    fun `일기로 저장하다 실패한 것을 알렸으면 임시 저장 실패는 따로 알리지 않는다`() {
+        app.breakEntryWrites()
+        app.breakDraftWrites()
+        val writing = start("일기")
+        assertEquals(SaveResult.FAILED, writing.saveAndWait())
+        assertEquals(emptyList<String>(), settledDrafts(afterMillis = 5_000))
+        assertEquals(0, draftFailures)
+    }
+
+    @Test
+    fun `임시 저장할 것이 없어 바로 끝난 것은 성공으로 치지 않는다`() {
+        val writing = start("일기")
+        writing.saveDraftAndWait()
+        app.breakEntryWrites()
+        assertEquals(SaveResult.FAILED, writing.saveAndWait())
+
+        writing.saveDraftAndWait()
+        app.breakDraftWrites()
+        writing.edit("일기 이어서")
+        settledDrafts(afterMillis = 500)
+        assertEquals(0, draftFailures)
+    }
+
+    @Test
+    fun `저장이 실패하는 사이에 닫힌 글은 나중에 임시 저장되지 않는다`() {
+        app.breakEntryWrites()
+        app.breakDraftWrites()
+        val closed = start("옛 글")
+        await {
+            val saving = store.scope.async(start = CoroutineStart.UNDISPATCHED) { closed.save() }
+            closed.close()
+            assertEquals(SaveResult.FAILED, saving.await())
+            store.inOrder {}.await()
+        }
+        app.repairDraftWrites()
+
+        val reopened = open(closed.uid, newDate = day)!!
+        reopened.edit("새 글")
+        reopened.saveDraftAndWait()
+        closed.edit("닫힌 뒤에 온 글")
+        closed.saveDraftNow()
+
+        assertEquals(listOf("새 글"), settledDrafts(afterMillis = 5_000))
     }
 
     // 남은 임시 글
@@ -412,8 +505,14 @@ class DiaryStoreTest {
 
     private var count = 0
 
+    /** 임시 저장 실패를 알린 횟수. */
+    private var draftFailures = 0
+
+    private fun open(uid: String, newDate: LocalDate? = null): Writing? =
+        await { store.startWriting(uid, newDate, onDraftFailed = { draftFailures++ }) }
+
     private fun start(text: String): Writing {
-        val writing = await { store.startWriting("새 일기 ${count++}", day) }
+        val writing = open("새 일기 ${count++}", day)
         assertNotNull(writing)
         return writing!!.apply { edit(text) }
     }
@@ -421,7 +520,7 @@ class DiaryStoreTest {
     private fun write(text: String): String = start(text).also { it.saveAndWait() }.uid
 
     private fun edit(uid: String, text: String?): Writing {
-        val writing = await { store.startWriting(uid, newDate = null) }
+        val writing = open(uid)
         assertNotNull(writing)
         return writing!!.apply { if (text != null) edit(text) }
     }
@@ -433,8 +532,9 @@ class DiaryStoreTest {
         await { store.inOrder {}.await() }
     }
 
-    /** 앞서 시작한 DB 작업이 끝난 뒤의 임시 글. */
-    private fun settledDrafts(): List<String> {
+    /** 시간을 [afterMillis]만큼 흘려보내고, 그때까지 시작한 DB 작업이 끝난 뒤의 임시 글. */
+    private fun settledDrafts(afterMillis: Long = 0): List<String> {
+        passTime(afterMillis)
         await { store.inOrder {}.await() }
         return app.draftTexts()
     }

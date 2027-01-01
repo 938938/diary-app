@@ -114,8 +114,10 @@ abstract class DiaryDatabase : RoomDatabase() {
 }
 
 /**
- * Room은 DB 파일이 손상되면 파일을 지우고 오류 없이 빈 DB를 연다. 일기가 모두 사라지는 것과 같다.
- * 손상을 알리는 콜백만 바꿔 파일을 그대로 두고, 읽기와 쓰기가 오류로 끝나게 한다.
+ * 기본 설정은 DB 파일이 손상되면 파일을 지우고 오류 없이 빈 DB를 연다. 일기가 모두 사라지는 것과 같다.
+ * androidx.sqlite 2.6.2에서 파일을 지우는 길은 아래의 두 가지다. 둘 다 막아 읽기와 쓰기가 오류로 끝나게 한다.
+ * - 손상을 알리는 콜백의 기본 동작: [KeepDamagedFile]에서 아무것도 하지 않는다.
+ * - 열기가 거듭 실패하면 지우고 새로 만들기: `allowDataLossOnRecovery(false)`. 기본값도 `false`지만 바뀌지 않게 적는다.
  */
 private class KeepDamagedFileFactory : SupportSQLiteOpenHelper.Factory {
     override fun create(configuration: SupportSQLiteOpenHelper.Configuration): SupportSQLiteOpenHelper =
@@ -123,6 +125,8 @@ private class KeepDamagedFileFactory : SupportSQLiteOpenHelper.Factory {
             SupportSQLiteOpenHelper.Configuration.builder(configuration.context)
                 .name(configuration.name)
                 .callback(KeepDamagedFile(configuration.callback))
+                .noBackupDirectory(configuration.useNoBackupDirectory)
+                .allowDataLossOnRecovery(false)
                 .build(),
         )
 }
