@@ -1,0 +1,14 @@
+.DS_Store
+# 작업 중 기록과 빌드 결과
+_workspace/
+dist/
+# 서명 키와 비밀번호는 절대 올리지 않는다
+*.p12
+*.jks
+*.keystore
+keystore.properties
+# 일기 백업 파일
+일기백업-*.json
+# 개인 설정
+.claude/settings.local.json
+local.properties
