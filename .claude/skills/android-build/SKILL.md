@@ -50,4 +50,5 @@ ls "$SDK/licenses"                                   # 동의 기록 확인
 
 - 일기가 들어 있는 폰에서는 `adb uninstall`이나 `pm clear`를 실행하지 않는다. 일기가 지워진다.
 - USB 디버깅을 쓰지 않는 사용자에게는 `dist/`의 APK를 폰으로 옮겨 파일 앱에서 여는 방법과 "출처를 알 수 없는 앱 설치" 허용을 안내한다.
+- 삼성 갤럭시는 "보안 위험 자동 차단"(설정 → 보안 및 개인정보 보호)이 켜져 있으면 파일로 받은 APK 설치와 USB로 보내는 명령을 막을 수 있다. 설치가 막혔을 때만 잠시 끄고, **설치가 끝나면 다시 켜라고** 안내한다. ([삼성 안내](https://www.samsung.com/au/support/mobile-devices/protect-your-galaxy-device-with-the-new-auto-blocker-feature/))
 - 디버그 APK는 앱 ID 끝에 `.debug`가 붙어 실제로 쓰는 앱과 따로 설치된다. 시험은 디버그 앱으로 한다.
