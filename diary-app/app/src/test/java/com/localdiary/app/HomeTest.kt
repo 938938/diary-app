@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher.Companion.keyIsDefined
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.ScrollWheel
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -429,6 +431,18 @@ class HomeTest : AppTest() {
     }
 
     @Test
+    fun `짧고 빠르게 밀면 절반을 넘지 않아도 줄고 펼쳐진다`() = inApp {
+        waitForText("이 날 쓴 일기가 없어요.")
+        // 천천히 밀면 원래대로 돌아가는 거리다.
+        drag(-80f)
+        assertExpanded()
+        list.performTouchInput { swipe(Offset(centerX, bottom - 100), Offset(centerX, bottom - 200), 50) }
+        assertFolded("2027년 1월 15일", others = "2027년 1월 8일")
+        list.performTouchInput { swipe(Offset(centerX, top + 10), Offset(centerX, top + 110), 50) }
+        assertExpanded()
+    }
+
+    @Test
     fun `줄어든 달력에서 날짜를 누르면 줄어든 채 그날의 첫 일기부터 나온다`() {
         repeat(20) { app.addEntry("2027-01-15", "금요일 ${it + 1}번") }
         repeat(20) { app.addEntry("2027-01-13", "수요일 ${it + 1}번") }
@@ -500,6 +514,73 @@ class HomeTest : AppTest() {
     }
 
     @Test
+    fun `줄어든 채 다른 달의 날짜에서 오늘로 돌아와도 줄어든 상태가 유지된다`() = inApp {
+        turnTo("이전 달", "2026년 12월")
+        clickDay("2026년 12월 15일")
+        waitForText("2026년 12월 15일 (화)")
+        pushUp()
+        assertFolded("2026년 12월 15일", others = "2026년 12월 8일")
+        click("오늘")
+        waitForText("1월 15일 (금) · 오늘")
+        assertFolded("2027년 1월 15일", others = "2027년 1월 8일")
+    }
+
+    @Test
+    fun `달력을 옆으로 밀던 중에 화면이 다시 만들어져도 한 달만 보인다`() = inApp { scenario ->
+        pager.performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(-width * 0.03f, 0f)) }
+        }
+        scenario.recreate()
+        waitForText("1월 15일 (금) · 오늘")
+        assertOneMonth()
+    }
+
+    @Test
+    fun `화살표를 눌러 넘어가던 중에 화면이 다시 만들어져도 한 달만 보인다`() = inApp { scenario ->
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("다음 달").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        scenario.recreate()
+        compose.mainClock.autoAdvance = true
+        waitForText("1월 15일 (금) · 오늘")
+        assertOneMonth()
+    }
+
+    @Test
+    fun `마우스 휠로 조금씩 밀어도 두 달 사이나 중간 높이에 멈추지 않는다`() {
+        repeat(20) { app.addEntry("2027-01-15", "일기 ${it + 1}번") }
+        inApp {
+            waitForText("일기 1번")
+            for (amount in listOf(1f, 3f, 5f, -1f, -30f, 1f)) {
+                list.performMouseInput { moveTo(center); scroll(amount) }
+                assertSettled()
+            }
+            for (amount in listOf(0.5f, 1f, 4f)) {
+                pager.performMouseInput { moveTo(center); scroll(amount, ScrollWheel.Horizontal) }
+                assertOneMonth()
+            }
+        }
+    }
+
+    @Test
+    fun `화면 읽기 기능으로 조금씩 밀어도 두 달 사이나 중간 높이에 멈추지 않는다`() {
+        repeat(20) { app.addEntry("2027-01-15", "일기 ${it + 1}번") }
+        inApp {
+            waitForText("일기 1번")
+            for (distance in listOf(50f, 150f, 100f, -120f, -400f, -60f)) {
+                list.performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> assertTrue(scroll(0f, distance)) }
+                assertSettled()
+            }
+            for (distance in listOf(60f, 250f)) {
+                pager.performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> assertTrue(scroll(distance, 0f)) }
+                compose.waitForIdle()
+                assertOneMonth()
+            }
+        }
+    }
+
+    @Test
     fun `선택한 주에 다른 달의 날짜가 있으면 그 자리는 비어 있다`() = inApp {
         // 1월 1일은 금요일, 31일은 일요일이다.
         for ((selected, shown, hidden) in listOf(
@@ -535,6 +616,26 @@ class HomeTest : AppTest() {
             compose.onNodeWithText("가로에서 읽는 일기").assertIsDisplayed()
             day("2027년 1월 15일").assertIsDisplayed()
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land")
+    fun `가로 화면에서 펼친 달력의 첫 주가 요일 줄과 겹치지 않는다`() = checkLowScreen()
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land", fontScale = 2f)
+    fun `가로 화면에서 글자가 가장 커도 첫 주가 요일 줄과 겹치지 않는다`() = checkLowScreen()
+
+    /** 2027년 1월은 여섯 주다. */
+    private fun checkLowScreen() = inApp {
+        val weekdays = compose.onNodeWithText("월").getUnclippedBoundsInRoot()
+        val firstWeek = day("2027년 1월 1일").getUnclippedBoundsInRoot()
+        assertTrue("$weekdays $firstWeek", firstWeek.top >= weekdays.bottom)
+        assertTrue("$weekdays", weekdays.top >= compose.onNodeWithText("2027년 1월").getUnclippedBoundsInRoot().bottom)
+        compose.onNodeWithText("1월 15일 (금) · 오늘").assertIsDisplayed()
+        day("2027년 1월 1일").assertIsDisplayed()
+        clickDay("2027년 1월 1일")
+        waitForText("1월 1일 (금)")
     }
 
     @Test
@@ -622,6 +723,20 @@ class HomeTest : AppTest() {
     }
 
     @Test
+    fun `줄어든 채 다른 달의 다음 날 돌아오면 줄어든 채 오늘의 주가 나온다`() {
+        app.clock.set("2026-12-15T09:00")
+        inApp { scenario ->
+            waitForText("이 날 쓴 일기가 없어요.")
+            pushUp()
+            assertFolded("2026년 12월 15일", others = "2026년 12월 8일")
+            scenario.returnAt("2027-01-16T07:00")
+            waitForText("1월 16일 (토) · 오늘")
+            waitForText("2027년 1월")
+            assertFolded("2027년 1월 16일", others = "2027년 1월 8일")
+        }
+    }
+
+    @Test
     fun `시스템이 앱을 끝낸 뒤 다음 날 돌아와도 오늘이 선택된다`() = throughSystemKill(
         before = { clickDay("2027년 1월 8일") },
         away = { app.clock.set("2027-01-16T07:00") },
@@ -660,18 +775,156 @@ class HomeTest : AppTest() {
     }
 
     @Test
-    fun `글이 있는 쓰기 화면은 다음 날 돌아와도 그대로이고 적힌 날짜의 일기가 된다`() = inApp { scenario ->
-        openNewEntry()
-        editor.performTextInput("어제 쓰던 글")
-        scenario.returnAt("2027-01-16T07:00")
-        compose.waitForIdle()
-        assertEquals("어제 쓰던 글", editor.text())
-        compose.onNodeWithText("2027년 1월 15일 (금)").assertExists()
-        assertEquals(emptyList<Any>(), app.entryRows())
+    fun `글이 있는 쓰기 화면으로 다음 날 돌아와 저장하면 메인이 저장한 날짜를 보여준다`() {
+        for ((name, leave) in mapOf<String, (ActivityScenario<MainActivity>) -> Unit>(
+            "저장" to { click("저장") },
+            "뒤로 가기" to { it.pressBack() },
+        )) {
+            app.clock.set("2027-01-15T22:00")
+            inApp { scenario ->
+                openNewEntry()
+                editor.performTextInput("$name 전날 쓰던 글")
+                scenario.returnAt("2027-01-16T07:00")
+                compose.waitForIdle()
+                assertEquals("$name 전날 쓰던 글", editor.text())
+                compose.onNodeWithText("2027년 1월 15일 (금)").assertExists()
+                leave(scenario)
+                waitForHome()
+                waitForText("$name 전날 쓰던 글")
+                compose.onNodeWithText("1월 15일 (금)").assertIsDisplayed()
+                day("2027년 1월 15일").assertIsSelected()
+                day("2027년 1월 16일").assertIsNotSelected()
+                assertEquals("2027-01-15", app.entryRows().last().date)
+            }
+        }
+    }
+
+    @Test
+    fun `저장하고 메인으로 돌아올 때 오늘이 잠깐도 보이지 않는다`() {
+        app.addEntry("2027-01-16", "새 날의 일기")
+        app.clock.set("2027-01-15T22:00")
+        inApp { scenario ->
+            openNewEntry()
+            editor.performTextInput("전날 쓰던 글")
+            scenario.returnAt("2027-01-16T07:00")
+            compose.waitForIdle()
+            // 가려진 메인이 오늘의 일기를 읽어 둔 뒤 더 읽지 않게 되는 시간(5초)이 지났다.
+            passTime(6_000)
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithText("저장").performClick()
+            var frames = 0
+            while (!exists("1월 15일 (금)")) {
+                assertTrue("메인이 나오지 않는다", frames++ < 500)
+                assertFalse(exists("1월 16일 (토) · 오늘") || exists("새 날의 일기") || exists("오늘 일기 쓰기"))
+                compose.mainClock.advanceTimeByFrame()
+                await { app.store.inOrder {}.await() }
+            }
+            repeat(30) {
+                assertFalse(exists("1월 16일 (토) · 오늘") || exists("새 날의 일기") || exists("오늘 일기 쓰기"))
+                compose.mainClock.advanceTimeByFrame()
+            }
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun `다음 날 돌아와 버리거나 저장된 것이 없으면 오늘이 선택된다`() {
+        app.addEntry("2027-01-15", "원래 일기")
+        inApp { scenario ->
+            openNewEntry()
+            editor.performTextInput("버릴 글")
+            scenario.returnAt("2027-01-16T07:00")
+            click("취소")
+            click("버리기")
+            waitForHome()
+            waitForText("1월 16일 (토) · 오늘")
+
+            clickDay("2027년 1월 15일")
+            openEdit("원래 일기")
+            scenario.returnAt("2027-01-17T07:00")
+            scenario.pressBack()
+            waitForText("수정")
+            waitUntil { !hasEditor() }
+            scenario.pressBack()
+            waitForHome()
+            waitForText("1월 17일 (일) · 오늘")
+            assertEquals(listOf("원래 일기"), app.entryRows().map { it.content })
+        }
+    }
+
+    @Test
+    fun `시스템이 앱을 끝낸 뒤 다음 날 돌아와 저장해도 저장한 날짜가 선택된다`() = throughSystemKill(
+        before = {
+            openNewEntry()
+            editor.performTextInput("전날 쓰던 글")
+        },
+        away = { app.clock.set("2027-01-16T07:00") },
+    ) {
+        waitUntil { hasEditor() }
         click("저장")
         waitForHome()
-        waitForText("1월 16일 (토) · 오늘")
-        assertEquals(listOf("2027-01-15" to "어제 쓰던 글"), app.entryRows().map { it.date to it.content })
+        waitForText("전날 쓰던 글")
+        day("2027년 1월 15일").assertIsSelected()
+    }
+
+    @Test
+    fun `다음 날 돌아온 뒤 시스템이 앱을 끝내도 저장한 날짜가 선택된다`() = throughSystemKill(
+        before = {
+            openNewEntry()
+            editor.performTextInput("전날 쓰던 글")
+        },
+        away = { app.clock.set("2027-01-16T07:00") },
+        again = true,
+    ) {
+        waitUntil { hasEditor() }
+        click("저장")
+        waitForHome()
+        waitForText("전날 쓰던 글")
+        day("2027년 1월 15일").assertIsSelected()
+    }
+
+    @Test
+    fun `고치던 일기를 다음 날 저장하면 읽기 화면을 거쳐 그 날짜의 메인으로 온다`() {
+        app.addEntry("2027-01-08", "지난 일기")
+        inApp { scenario ->
+            clickDay("2027년 1월 8일")
+            openEdit("지난 일기")
+            editor.performTextInput(" 고침")
+            scenario.returnAt("2027-01-16T07:00")
+            click("저장")
+            waitForText("지난 일기 고침")
+            waitForText("수정")
+            waitUntil { !hasEditor() }
+            scenario.pressBack()
+            waitForHome()
+            waitForText("지난 일기 고침")
+            waitForText("1월 8일 (금)")
+            day("2027년 1월 8일").assertIsSelected()
+        }
+    }
+
+    @Test
+    fun `같은 날 저장한 것으로는 메인의 날짜가 바뀌지 않는다`() {
+        app.addEntry("2027-01-08", "지난 일기")
+        inApp { scenario ->
+            clickDay("2027년 1월 8일")
+            click("지난 일기")
+            waitForText("수정")
+            // 읽는 중에 날짜가 바뀌어 메인은 오늘이 되었고, 고치는 동안에는 바뀌지 않았다.
+            scenario.returnAt("2027-01-16T07:00")
+            click("수정")
+            waitUntil { hasEditor() }
+            editor.performTextInput(" 고침")
+            scenario.hideAndShow()
+            click("저장")
+            waitForText("지난 일기 고침")
+            waitForText("수정")
+            waitUntil { !hasEditor() }
+            scenario.pressBack()
+            waitForHome()
+            waitForText("1월 16일 (토) · 오늘")
+        }
     }
 
     @Test
@@ -701,6 +954,27 @@ class HomeTest : AppTest() {
             waitForText("1월 15일 일기 쓰기")
             waitForText("오늘")
         }
+    }
+
+    /** 한 달만 화면에 꼭 맞게 보인다. */
+    private fun assertOneMonth() {
+        compose.waitForIdle()
+        val page = pager.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value()
+        assertEquals("페이지 위치", 0f, page % pager.fetchSemanticsNode().size.width, 0f)
+        val days = compose.onAllNodes(keyIsDefined(SemanticsProperties.Selected)).fetchSemanticsNodes()
+        val months = days.map { it.config[SemanticsProperties.ContentDescription].single().substringBefore("월") }.toSet()
+        assertEquals(months.toString(), 1, months.size)
+        assertTrue(days.all { it.positionInRoot.x >= 7f && it.positionInRoot.x + it.size.width <= 377f })
+    }
+
+    /** 달력이 다 펼쳐졌거나 한 주로 줄어 있다. */
+    private fun assertSettled() {
+        compose.waitForIdle()
+        val height = pager.fetchSemanticsNode().size.height
+        val days = compose.onAllNodes(keyIsDefined(SemanticsProperties.Selected)).fetchSemanticsNodes()
+        val week = days.first().size.height
+        val weeks = days.map { it.positionInRoot.y }.toSet().size
+        assertEquals("달력 높이 $height, 한 주 $week, 주 $weeks", (week * weeks).toFloat(), height.toFloat(), 6f)
     }
 
     private fun assertExpanded() {

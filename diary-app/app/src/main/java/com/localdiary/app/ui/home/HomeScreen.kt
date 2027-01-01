@@ -2,6 +2,7 @@ package com.localdiary.app.ui.home
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.TextAutoSize
@@ -94,6 +96,7 @@ fun HomeScreen(
     val today by viewModel.today.collectAsStateWithLifecycle()
     val selected by viewModel.selected.collectAsStateWithLifecycle()
     val day by viewModel.day.collectAsStateWithLifecycle()
+    val shown = rememberShownDay(day, selected)
     val counts by viewModel.counts.collectAsStateWithLifecycle()
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -118,12 +121,19 @@ fun HomeScreen(
         ) {
             val density = LocalDensity.current
             val sizes = remember(maxWidth, density) { DaySizes.of((maxWidth - CALENDAR_SIDE * 2) / 7, density) }
-            val scroll = rememberFoldOnScroll(calendar, selected, with(density) { sizes.week.toPx() })
+            val weekHeight = with(density) { sizes.week.toPx() }
+            val scroll = rememberFoldOnScroll(calendar, weekHeight)
+            LaunchedEffect(calendar) { calendar.keepMonthAligned() }
+            LaunchedEffect(calendar) {
+                snapshotFlow { calendar.mustExpand }.collect { if (it) calendar.expand() }
+            }
 
             // 달력은 목록 안에 넣지 않는다. 넣으면 스크롤할 때 화면 밖으로 나간다(R19).
             Column(Modifier.fillMaxSize().nestedScroll(scroll)) {
                 // 달력을 위아래로 밀어도 목록을 밀 때와 같다. 가로 화면에서는 펼친 달력이 목록을 다 가린다.
-                Column(Modifier.scrollable(rememberScrollableState { 0f }, Orientation.Vertical)) {
+                val header = rememberScrollableState { 0f }
+                SettleWhenStopped(calendar, header, weekHeight)
+                Column(Modifier.scrollable(header, Orientation.Vertical)) {
                     CalendarView(
                         calendar = calendar,
                         selected = selected,
@@ -131,12 +141,19 @@ fun HomeScreen(
                         counts = counts,
                         sizes = sizes,
                         onSelect = viewModel::select,
-                        modifier = Modifier.padding(horizontal = CALENDAR_SIDE),
+                        // 자리가 모자라도 날짜 줄은 남긴다.
+                        modifier = Modifier.weight(1f, fill = false).padding(horizontal = CALENDAR_SIDE),
                     )
-                    DateTitle(day?.date ?: selected, today)
+                    DateTitle(shown?.date ?: selected, today)
                 }
                 val bottom = padding.calculateBottomPadding() + with(density) { buttonHeight.toDp() } + BUTTON_MARGIN * 2
-                day?.let { key(it.date) { EntryList(it, bottom = PaddingValues(bottom = bottom), onRead) } }
+                shown?.let {
+                    key(it.date) {
+                        val list = rememberLazyListState()
+                        SettleWhenStopped(calendar, list, weekHeight)
+                        EntryList(it, list, bottom = PaddingValues(bottom = bottom), onRead)
+                    }
+                }
             }
         }
     }
@@ -150,7 +167,7 @@ private fun MonthBar(calendar: CalendarState, selected: LocalDate, today: LocalD
     val page = pageOf(month)
     TopBarRow {
         Row(Modifier.weight(1f).padding(start = SIDE - 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            MonthTitle(calendar, month, YearMonth.from(selected))
+            MonthTitle(calendar, month)
             DiaryIconButton(
                 R.drawable.ic_previous,
                 stringResource(R.string.previous_month),
@@ -171,7 +188,7 @@ private fun MonthBar(calendar: CalendarState, selected: LocalDate, today: LocalD
 }
 
 @Composable
-private fun RowScope.MonthTitle(calendar: CalendarState, month: YearMonth, home: YearMonth) {
+private fun RowScope.MonthTitle(calendar: CalendarState, month: YearMonth) {
     val scope = rememberCoroutineScope()
     val expandLabel = stringResource(R.string.expand_calendar)
     val collapseLabel = stringResource(R.string.collapse_calendar)
@@ -185,7 +202,7 @@ private fun RowScope.MonthTitle(calendar: CalendarState, month: YearMonth, home:
             if (folded) {
                 expand(expandLabel) { scope.launch { calendar.expand() }; true }
             } else {
-                collapse(collapseLabel) { scope.launch { calendar.collapse(home) }; true }
+                collapse(collapseLabel) { scope.launch { calendar.collapse() }; true }
             }
         },
         autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize),
@@ -207,8 +224,8 @@ private fun DateTitle(date: LocalDate, today: LocalDate) {
 }
 
 @Composable
-private fun EntryList(day: DayEntries, bottom: PaddingValues, onRead: (uid: String) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState(), contentPadding = bottom) {
+private fun EntryList(day: DayEntries, list: LazyListState, bottom: PaddingValues, onRead: (uid: String) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = bottom) {
         if (day.failed) {
             item { Text(stringResource(R.string.load_failed), Modifier.padding(horizontal = SIDE, vertical = 16.dp)) }
         } else if (day.entries.isEmpty()) {
@@ -264,20 +281,8 @@ private fun WriteButton(selected: LocalDate, today: LocalDate, onClick: () -> Un
  * 던진 힘으로 목록이 맨 위에 닿았을 때는 펼치지 않는다. 첫 일기를 보려던 것일 수 있다.
  */
 @Composable
-private fun rememberFoldOnScroll(
-    calendar: CalendarState,
-    selected: LocalDate,
-    weekHeight: Float,
-): NestedScrollConnection {
-    val home by rememberUpdatedState(YearMonth.from(selected))
+private fun rememberFoldOnScroll(calendar: CalendarState, weekHeight: Float): NestedScrollConnection {
     val height by rememberUpdatedState(weekHeight)
-
-    LaunchedEffect(calendar) {
-        // 줄이거나 펼치던 중에 화면이 닫혔으면 마저 움직인다.
-        calendar.settle(0f, home, height)
-        // 줄어든 달력에는 선택한 날짜의 주만 있으므로, 다른 달로 넘기면 펼친다.
-        snapshotFlow { calendar.fold > 0f && calendar.month != home }.collect { if (it) calendar.expand() }
-    }
     return remember(calendar) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
@@ -287,14 +292,34 @@ private fun rememberFoldOnScroll(
                 if (available.y > 0) drag(available, source) else Offset.Zero
 
             override suspend fun onPreFling(available: Velocity): Velocity =
-                if (calendar.settle(available.y, home, height)) available else Velocity.Zero
+                if (calendar.settle(available.y, height)) available else Velocity.Zero
 
             private fun drag(available: Offset, source: NestedScrollSource): Offset =
                 if (source == NestedScrollSource.UserInput) {
-                    Offset(0f, calendar.drag(available.y, home, height))
+                    Offset(0f, calendar.drag(available.y, height))
                 } else {
                     Offset.Zero
                 }
         }
     }
+}
+
+/** 마우스 휠, 화면 읽기 기능, 도중에 닫힌 화면처럼 손을 떼는 동작 없이 멈춰도 달력이 중간 높이로 남지 않게 한다. */
+@Composable
+private fun SettleWhenStopped(calendar: CalendarState, scroll: ScrollableState, weekHeight: Float) {
+    val height by rememberUpdatedState(weekHeight)
+    LaunchedEffect(calendar, scroll) {
+        snapshotFlow { scroll.isScrollInProgress }.collect { if (!it) calendar.settleIfIdle(height) }
+    }
+}
+
+/**
+ * 목록과 날짜 줄에 보여줄 하루. 날짜를 바꾸면 새 일기를 읽을 때까지 앞의 것을 두어 깜빡이지 않게 한다.
+ * 화면에 막 들어왔을 때는 선택한 날짜가 아닌 일기를 보여주지 않는다.
+ */
+@Composable
+private fun rememberShownDay(loaded: DayEntries?, selected: LocalDate): DayEntries? {
+    val last = remember { arrayOfNulls<DayEntries>(1) }
+    if (loaded?.date == selected) last[0] = loaded
+    return last[0]
 }

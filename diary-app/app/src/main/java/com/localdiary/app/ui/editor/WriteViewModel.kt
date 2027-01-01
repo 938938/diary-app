@@ -33,6 +33,8 @@ data class WriteState(
     val busy: Boolean = false,
     val askDiscard: Boolean = false,
     val closed: Boolean = false,
+    /** 닫으면서 메인에 선택할 날짜. 비어 있으면 메인의 날짜를 그대로 둔다. */
+    val showDate: LocalDate? = null,
 )
 
 class Editor(val date: LocalDate, val text: TextFieldState)
@@ -88,7 +90,9 @@ class WriteViewModel(
     /** 다른 날 돌아왔을 때 아무것도 쓰지 않은 새 일기면 닫는다(설계 2.5). 글이 있으면 그대로 둔다. */
     fun onShown() {
         val leftOn = handle.remove<String>(LEFT_ON) ?: return
-        if (newDate == null || leftOn == time.today().toString()) return
+        if (leftOn == time.today().toString()) return
+        handle[DAY_CHANGED] = true
+        if (newDate == null) return
         viewModelScope.launch {
             val editor = _state.first { it.editor != null || it.closed }.editor
             if (editor?.text?.text?.isBlank() == true) saveAndClose()
@@ -98,7 +102,11 @@ class WriteViewModel(
     /** `[저장]`과 뒤로 가기. 저장하고 닫는다. */
     fun saveAndClose() = finish { writing ->
         when (writing.save()) {
-            SaveResult.SAVED -> notices.info(R.string.saved)
+            SaveResult.SAVED -> {
+                notices.info(R.string.saved)
+                // 쓰는 사이에 날짜가 바뀌어 메인은 오늘을 선택했다. 방금 쓴 일기가 사라진 것으로 오해하지 않게 한다.
+                if (handle[DAY_CHANGED] ?: false) _state.update { it.copy(showDate = writing.date) }
+            }
             SaveResult.KEPT_ORIGINAL -> notices.info(R.string.kept_original)
             SaveResult.UNCHANGED, SaveResult.EMPTY -> Unit
             SaveResult.FAILED -> {
@@ -153,6 +161,9 @@ class WriteViewModel(
 
     companion object {
         private const val LEFT_ON = "left_on"
+
+        /** 쓰는 사이에 다른 날 돌아온 적이 있는지. 시스템이 앱을 끝내도 남는다. */
+        private const val DAY_CHANGED = "day_changed"
 
         val Factory = viewModelFactory {
             initializer { WriteViewModel(createSavedStateHandle(), diaryApp.store, diaryApp.time, diaryApp.notices) }

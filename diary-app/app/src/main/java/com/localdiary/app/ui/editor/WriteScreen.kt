@@ -30,10 +30,12 @@ import com.localdiary.app.ui.DiaryTextButton
 import com.localdiary.app.ui.DiaryTopBar
 import com.localdiary.app.ui.LoseTextDialog
 import com.localdiary.app.ui.fullDate
+import java.time.LocalDate
 
 @Composable
 fun WriteScreen(
     snackbar: SnackbarHostState,
+    onShowDate: (LocalDate) -> Unit,
     onClose: () -> Unit,
     viewModel: WriteViewModel = viewModel(factory = WriteViewModel.Factory),
 ) {
@@ -43,7 +45,13 @@ fun WriteScreen(
     BackHandler(onBack = viewModel::saveAndClose)
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onHidden() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onShown() }
-    if (state.closed) LaunchedEffect(Unit) { onClose() }
+    if (state.closed) {
+        LaunchedEffect(Unit) {
+            // 닫기 전에 선택해야 메인에 오늘이 잠깐 보이지 않는다.
+            state.showDate?.let(onShowDate)
+            onClose()
+        }
+    }
 
     DiaryScreen(
         snackbar = snackbar,

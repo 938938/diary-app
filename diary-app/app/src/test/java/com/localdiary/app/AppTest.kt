@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -26,6 +27,7 @@ import org.junit.Rule
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.GraphicsMode
 
 /** 앱을 실제로 켜서 사용자가 누르는 대로 따라가는 테스트의 공통 부분. 화면 크기는 흔한 폰과 비슷하게 둔다. */
@@ -47,28 +49,49 @@ abstract class AppTest {
         await { app.store.inOrder {}.await() }
     }
 
-    /** 앱을 쓰다가 시스템이 화면을 없앤 뒤 저장된 상태로 되살린다. [away]는 그 사이에 일어난 일이다. */
-    protected fun throughSystemKill(before: () -> Unit, away: () -> Unit = {}, after: (state: ByteArray) -> Unit) {
+    /**
+     * 앱을 쓰다가 시스템이 화면을 없앤 뒤 저장된 상태로 되살린다. [away]는 그 사이에 일어난 일이다.
+     * [again]이면 되살아난 화면을 그대로 둔 채 한 번 더 없앴다가 되살린다.
+     */
+    protected fun throughSystemKill(
+        before: () -> Unit,
+        away: () -> Unit = {},
+        again: Boolean = false,
+        after: (state: ByteArray) -> Unit,
+    ) {
         val first = Robolectric.buildActivity(MainActivity::class.java).setup()
         waitForHome()
         before()
+        var state = first.killBySystem()
+        away()
+        var restored = restore(state)
+        if (again) {
+            compose.waitUntil(10_000) { compose.onAllNodes(isRoot()).fetchSemanticsNodes().isNotEmpty() }
+            state = restored.killBySystem()
+            restored = restore(state)
+        }
+        after(state)
+        restored.pause().stop().destroy()
+        await { app.store.inOrder {}.await() }
+    }
+
+    private fun ActivityController<MainActivity>.killBySystem(): ByteArray {
         compose.waitForIdle()
         val state = Bundle()
-        first.pause().stop().saveInstanceState(state).destroy()
-        val bytes = Parcel.obtain().run {
+        pause().stop().saveInstanceState(state).destroy()
+        return Parcel.obtain().run {
             writeBundle(state)
             marshall().also { recycle() }
         }
-        away()
-        val restored = Parcel.obtain().run {
+    }
+
+    private fun restore(bytes: ByteArray): ActivityController<MainActivity> {
+        val state = Parcel.obtain().run {
             unmarshall(bytes, 0, bytes.size)
             setDataPosition(0)
             readBundle(MainActivity::class.java.classLoader).also { recycle() }
         }
-        val second = Robolectric.buildActivity(MainActivity::class.java).setup(restored)
-        after(bytes)
-        second.pause().stop().destroy()
-        await { app.store.inOrder {}.await() }
+        return Robolectric.buildActivity(MainActivity::class.java).setup(state)
     }
 
     /** 달력의 날짜 칸. [date]는 "2027년 1월 15일"처럼 적는다. */

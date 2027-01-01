@@ -75,7 +75,7 @@ fun DiaryNavHost(notices: Notices) {
             )
         }
         composable(Routes.WRITE, listOf(uid, newDate)) { here ->
-            WriteScreen(snackbar = snackbar, onClose = { nav.close(here) })
+            WriteScreen(snackbar = snackbar, onShowDate = home::select, onClose = { nav.close(here) })
         }
     }
 }

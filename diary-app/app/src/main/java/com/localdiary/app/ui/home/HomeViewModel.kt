@@ -42,6 +42,7 @@ class HomeViewModel(handle: SavedStateHandle, private val store: DiaryStore, pri
 
     val calendar = CalendarState(
         month = saved?.getString(MONTH)?.let(YearMonth::parse) ?: YearMonth.from(selected.value),
+        home = YearMonth.from(selected.value),
         folded = saved?.getBoolean(FOLDED) ?: false,
     )
 
@@ -74,7 +75,7 @@ class HomeViewModel(handle: SavedStateHandle, private val store: DiaryStore, pri
     /** 선택 날짜를 바꾸는 길은 여기 하나다. 달력도 그 달을 보여준다. */
     fun select(date: LocalDate) {
         _selected.value = date
-        calendar.show(YearMonth.from(date))
+        calendar.moveTo(YearMonth.from(date))
     }
 
     fun selectToday() {

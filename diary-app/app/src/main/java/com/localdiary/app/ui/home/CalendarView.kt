@@ -92,7 +92,9 @@ fun CalendarView(
         HorizontalPager(
             state = calendar.pager,
             modifier = Modifier.clipToBounds().layout { measurable, constraints ->
+                // 가로 화면처럼 자리가 모자라면 아래쪽을 잘라 낸다. 더 큰 높이를 알리면 가운데로 맞춰져 첫 주가 요일과 겹친다.
                 val height = (calendar.visibleWeeks() * sizes.week.toPx()).roundToInt()
+                    .coerceAtMost(constraints.maxHeight)
                 val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
                 layout(placeable.width, height) { placeable.place(0, 0) }
             },
