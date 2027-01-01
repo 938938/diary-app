@@ -22,6 +22,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
@@ -156,6 +157,12 @@ abstract class HomeScreenTest : AppTest() {
             assertTrue("키보드를 내리지 않는다", frames++ < 10)
             nextFrame()
         }
+    }
+
+    /** 메인의 `⋮` 메뉴에서 휴지통을 연다. */
+    protected fun openTrash() {
+        compose.onNodeWithContentDescription("메뉴").performClick()
+        click("휴지통")
     }
 
     // 달이나 날짜를 고르는 창

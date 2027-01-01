@@ -179,7 +179,7 @@ class QuickInputTest : HomeScreenTest() {
                 quick.assertIsNotFocused()
             } else {
                 scenario.pressBack()
-                waitUntil { !exists("수정") && !hasBar() }
+                waitUntil { !elsewhere() && !hasBar() }
                 waitForEntry("$name 전에 쓴 글")
                 assertEquals("", quick.text())
             }
@@ -214,7 +214,7 @@ class QuickInputTest : HomeScreenTest() {
                 leave.act(scenario)
                 waitForNotice(SAVE_FAILED)
                 compose.waitForIdle()
-                assertFalse(name, exists("수정"))
+                assertFalse(name, elsewhere())
                 assertEquals(name, "$name 저장되지 않은 글", quick.text())
                 day("2027년 1월 8일").assertIsSelected()
                 compose.onNodeWithText("1월 8일 (금)").assertIsDisplayed()
@@ -292,7 +292,7 @@ class QuickInputTest : HomeScreenTest() {
             leave.act(scenario)
             leave.waitForResult()
             if (!leave.staysHome) scenario.pressBack()
-            waitUntil { hasQuick() && !hasBar() && !exists("수정") }
+            waitUntil { hasQuick() && !hasBar() && !elsewhere() }
             assertEquals(name, "", quick.text())
             assertEquals(name, emptyList<String>(), app.draftTexts())
             assertEquals(name, listOf("지난 일기"), app.entryRows().map { it.content })
@@ -1120,8 +1120,12 @@ class QuickInputTest : HomeScreenTest() {
         }) { waitUntil { selectedDay().startsWith("2027년 1월 7일") } },
         "오늘" to Leave({ click("오늘") }) { waitForText("1월 15일 (금) · 오늘") },
         "일기" to Leave({ click("지난 일기") }, staysHome = false) { waitForText("수정") },
+        "휴지통" to Leave({ openTrash() }, staysHome = false) { waitForText("휴지통이 비어 있어요.") },
         "뒤로 가기" to Leave({ it.pressBack() }) { waitUntil { selectedDay().startsWith("2027년 1월 8일") } },
     )
+
+    /** 메인 위에 [leaves]가 여는 화면이 있는지. */
+    private fun elsewhere() = exists("수정") || exists("휴지통이 비어 있어요.")
 
     private fun type(text: String) {
         waitUntil { hasQuick() }

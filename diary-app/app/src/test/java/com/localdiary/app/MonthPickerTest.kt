@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsMatcher.Companion.keyIsDefined
 import androidx.compose.ui.test.assertIsDisplayed
@@ -41,12 +42,15 @@ class MonthPickerTest : HomeScreenTest() {
         waitForText("여기에 바로 쓰기")
         assertFalse(compose.onAllNodesWithContentDescription("달", substring = true).fetchSemanticsNodes()
             .any { SemanticsActions.OnClick in it.config && SemanticsProperties.Selected !in it.config })
-        // 메인에서 누를 수 있는 것은 연·월, 날짜, 바로 입력칸, 쓰기 버튼뿐이다.
+        // 메인에서 누를 수 있는 것은 연·월, `⋮` 메뉴, 날짜, 바로 입력칸, 쓰기 버튼뿐이다.
         val buttons = compose.onAllNodes(keyIsDefined(SemanticsActions.OnClick)).fetchSemanticsNodes()
             .filter { SemanticsProperties.Selected !in it.config }
         assertEquals(
-            setOf("2027년 1월", "여기에 바로 쓰기", "오늘 일기 쓰기"),
-            buttons.map { it.config[SemanticsProperties.Text].single().text }.toSet(),
+            setOf("2027년 1월", "메뉴", "여기에 바로 쓰기", "오늘 일기 쓰기"),
+            buttons.map {
+                it.config.getOrNull(SemanticsProperties.Text)?.single()?.text
+                    ?: it.config[SemanticsProperties.ContentDescription].single()
+            }.toSet(),
         )
     }
 

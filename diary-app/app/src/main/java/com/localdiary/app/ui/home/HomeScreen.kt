@@ -1,5 +1,6 @@
 package com.localdiary.app.ui.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableState
@@ -22,6 +23,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,9 +71,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.localdiary.app.R
 import com.localdiary.app.data.Entry
+import com.localdiary.app.ui.DiaryIconButton
 import com.localdiary.app.ui.DiaryScreen
 import com.localdiary.app.ui.DiaryTextButton
 import com.localdiary.app.ui.DropdownLabel
+import com.localdiary.app.ui.PREVIEW_LINES
 import com.localdiary.app.ui.Routes
 import com.localdiary.app.ui.TopBarRow
 import com.localdiary.app.ui.format
@@ -78,9 +83,6 @@ import com.localdiary.app.ui.fullDate
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
-
-/** 목록에서 일기 하나를 보여주는 줄 수(R20). */
-private const val PREVIEW_LINES = 3
 
 internal val SIDE = 20.dp
 private val CALENDAR_SIDE = 8.dp
@@ -114,7 +116,15 @@ fun HomeScreen(
     var buttonHeight by remember { mutableIntStateOf(0) }
     DiaryScreen(
         snackbar = snackbar,
-        topBar = { MonthBar(calendar, selected, today, onToday = viewModel::selectToday) },
+        topBar = {
+            MonthBar(
+                calendar,
+                selected,
+                today,
+                onToday = viewModel::selectToday,
+                onTrash = { viewModel.open(Routes.TRASH) },
+            )
+        },
         floatingButton = {
             if (!input.active) {
                 WriteButton(
@@ -212,9 +222,15 @@ private fun OpenWhenReady(viewModel: HomeViewModel, onOpen: (route: String) -> U
     }
 }
 
-/** 연·월과 `[오늘]`. 글자가 커서 자리가 모자라면 연·월을 줄여 버튼이 밀려나지 않게 한다. */
+/** 연·월, `[오늘]`, `⋮`. 글자가 커서 자리가 모자라면 연·월을 줄여 버튼이 밀려나지 않게 한다. */
 @Composable
-private fun MonthBar(calendar: CalendarState, selected: LocalDate, today: LocalDate, onToday: () -> Unit) {
+private fun MonthBar(
+    calendar: CalendarState,
+    selected: LocalDate,
+    today: LocalDate,
+    onToday: () -> Unit,
+    onTrash: () -> Unit,
+) {
     val month = calendar.month
     val thisMonth = YearMonth.from(today)
     var choosing by rememberSaveable { mutableStateOf(false) }
@@ -223,6 +239,7 @@ private fun MonthBar(calendar: CalendarState, selected: LocalDate, today: LocalD
             MonthTitle(calendar, month, onClick = { choosing = true }, Modifier.weight(1f, fill = false))
             if (selected != today || month != thisMonth) DiaryTextButton(stringResource(R.string.today), onToday)
         }
+        MoreMenu(onTrash)
     }
     if (choosing) {
         MonthPicker(
@@ -234,6 +251,29 @@ private fun MonthBar(calendar: CalendarState, selected: LocalDate, today: LocalD
             },
             onDismiss = { choosing = false },
         )
+    }
+}
+
+/** 가끔 쓰는 것을 모아 둔 메뉴(D14). 그림자를 쓰지 않으므로 얇은 선으로 바탕과 구분한다. */
+@Composable
+private fun MoreMenu(onTrash: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        DiaryIconButton(R.drawable.ic_more, stringResource(R.string.more), onClick = { open = true })
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shadowElevation = 0.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.trash), style = MaterialTheme.typography.bodyLarge) },
+                onClick = {
+                    open = false
+                    onTrash()
+                },
+            )
+        }
     }
 }
 

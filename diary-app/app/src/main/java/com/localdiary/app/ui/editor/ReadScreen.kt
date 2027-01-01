@@ -44,13 +44,18 @@ fun ReadScreen(
     var asking by rememberSaveable { mutableStateOf(false) }
 
     if (state == ReadState.Gone) LaunchedEffect(Unit) { onClose() }
-    val entry = (state as? ReadState.Shown)?.entry
+    val shown = state as? ReadState.Shown
+    val entry = shown?.entry
+    val inTrash = shown?.inTrash == true
 
     DiaryScreen(
         snackbar = snackbar,
         topBar = {
             DiaryTopBar(onBack = onClose) {
-                if (entry != null) {
+                if (entry != null && inTrash) {
+                    DiaryTextButton(stringResource(R.string.restore), { viewModel.restore(entry) })
+                    DiaryTextButton(stringResource(R.string.delete_forever), { asking = true })
+                } else if (entry != null) {
                     DiaryTextButton(stringResource(R.string.edit), { onEdit(entry.uid) })
                     DiaryTextButton(stringResource(R.string.delete), { asking = true })
                 }
@@ -62,13 +67,13 @@ fun ReadScreen(
 
     if (asking && entry != null) {
         LoseTextDialog(
-            question = stringResource(R.string.delete_question),
+            question = stringResource(if (inTrash) R.string.delete_forever_question else R.string.delete_question),
             keep = stringResource(R.string.delete_keep),
             lose = stringResource(R.string.delete),
             onKeep = { asking = false },
             onLose = {
                 asking = false
-                viewModel.delete()
+                if (inTrash) viewModel.deleteForever() else viewModel.delete()
             },
         )
     }

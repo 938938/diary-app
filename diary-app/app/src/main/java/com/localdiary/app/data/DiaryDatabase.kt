@@ -24,6 +24,12 @@ import java.time.LocalDate
 /** 지운 일기가 휴지통에 머무는 날 수. */
 const val TRASH_DAYS = 30
 
+/** 휴지통의 남은 날을 한 번에 줄이는 가장 큰 수(D23). 폰의 날짜가 잘못되어도 휴지통이 한꺼번에 비지 않는다. */
+const val MAX_TRASH_STEP = 7
+
+/** 휴지통에서 날을 세는 일기. 아직 일기로 저장하지 못한 임시 글이 있으면 다음에 되살아나므로 세지도 지우지도 않는다. */
+private const val COUNTED_TRASH = "trashDaysLeft IS NOT NULL AND uid NOT IN (SELECT uid FROM drafts)"
+
 /** 저장된 일기. */
 @Entity(tableName = "entries", indices = [Index("uid", unique = true), Index("date", "createdAt")])
 data class Entry(
@@ -67,8 +73,13 @@ interface EntryDao {
     )
     fun watchCounts(from: LocalDate, to: LocalDate): Flow<List<DateCount>>
 
-    @Query("SELECT * FROM entries WHERE trashDaysLeft IS NULL AND uid = :uid")
+    /** 휴지통의 일기도 찾는다. */
+    @Query("SELECT * FROM entries WHERE uid = :uid")
     fun watch(uid: String): Flow<Entry?>
+
+    /** 최근에 지운 일기부터. */
+    @Query("SELECT * FROM entries WHERE trashDaysLeft IS NOT NULL ORDER BY trashDaysLeft DESC, id DESC")
+    fun watchTrash(): Flow<List<Entry>>
 
     /** 휴지통의 일기도 찾는다. */
     @Query("SELECT * FROM entries WHERE uid = :uid")
@@ -82,6 +93,21 @@ interface EntryDao {
 
     @Query("UPDATE entries SET trashDaysLeft = $TRASH_DAYS WHERE trashDaysLeft IS NULL AND uid = :uid")
     suspend fun moveToTrash(uid: String)
+
+    /** 되살린 일기의 수. 휴지통에 없으면 0이다. */
+    @Query("UPDATE entries SET trashDaysLeft = NULL WHERE trashDaysLeft IS NOT NULL AND uid = :uid")
+    suspend fun restore(uid: String): Int
+
+    // 일기의 행을 지우는 명령은 아래의 두 개뿐이다. 둘 다 휴지통에 있는 일기만 지운다.
+
+    @Query("DELETE FROM entries WHERE trashDaysLeft IS NOT NULL AND uid = :uid")
+    suspend fun deleteForever(uid: String)
+
+    @Query("DELETE FROM entries WHERE trashDaysLeft <= 0 AND $COUNTED_TRASH")
+    suspend fun deleteExpired()
+
+    @Query("UPDATE entries SET trashDaysLeft = trashDaysLeft - :days WHERE $COUNTED_TRASH")
+    suspend fun countDown(days: Int)
 }
 
 @Dao

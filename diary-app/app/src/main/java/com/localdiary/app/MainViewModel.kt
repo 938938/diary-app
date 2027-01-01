@@ -33,6 +33,11 @@ class MainViewModel(private val store: DiaryStore, private val notices: Notices)
         }
     }
 
+    /** 앱이 보일 때마다 부른다. 처음 켤 때는 [start]가 먼저 줄을 서므로 쓰다 만 글을 저장한 뒤에 실행된다. */
+    fun onShown() {
+        viewModelScope.launch { store.ageTrash() }
+    }
+
     companion object {
         val Factory = viewModelFactory { initializer { MainViewModel(diaryApp.store, diaryApp.notices) } }
     }

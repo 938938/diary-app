@@ -6,6 +6,7 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import com.localdiary.app.data.DiaryDatabase
 import com.localdiary.app.data.DiaryStore
 import com.localdiary.app.data.DiaryTime
+import com.localdiary.app.data.Settings
 import com.localdiary.app.ui.Notices
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +16,10 @@ import kotlinx.coroutines.SupervisorJob
 open class DiaryApp : Application() {
     open val time = DiaryTime()
     val database by lazy { DiaryDatabase.open(this) }
-    val store by lazy { DiaryStore(database, time, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
+    val settings by lazy { Settings(this) }
+    val store by lazy {
+        DiaryStore(database, settings, time, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
+    }
     val notices = Notices()
 }
 

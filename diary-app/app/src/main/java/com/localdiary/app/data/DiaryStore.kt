@@ -6,13 +6,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 enum class SaveResult {
@@ -31,6 +34,14 @@ enum class SaveResult {
     FAILED,
 }
 
+enum class RestoreResult {
+    RESTORED,
+
+    /** 이미 완전히 사라진 일기다. */
+    GONE,
+    FAILED,
+}
+
 class LeftoverResult(val savedAny: Boolean, val failedAny: Boolean)
 
 /**
@@ -42,6 +53,7 @@ class LeftoverResult(val savedAny: Boolean, val failedAny: Boolean)
  */
 class DiaryStore(
     private val db: DiaryDatabase,
+    private val settings: Settings,
     private val time: DiaryTime,
     internal val scope: CoroutineScope,
 ) {
@@ -63,7 +75,10 @@ class DiaryStore(
     fun watchCountsAround(month: YearMonth): Flow<Map<LocalDate, Int>> =
         watchCounts(month.minusMonths(1).atDay(1), month.plusMonths(1).atEndOfMonth())
 
+    /** 휴지통의 일기도 보여준다. */
     fun watch(uid: String): Flow<Entry?> = entries.watch(uid)
+
+    fun watchTrash(): Flow<List<Entry>> = entries.watchTrash()
 
     /**
      * 글쓰기를 시작한다. 임시 글, 저장된 일기, 빈 글 순서로 찾아 채운다.
@@ -114,13 +129,45 @@ class DiaryStore(
         LeftoverResult(savedAny = SaveResult.SAVED in results, failedAny = SaveResult.FAILED in results)
     }.await()
 
-    /** 일기를 휴지통으로 옮긴다. 본문, 날짜, 시각, 백업 여부는 그대로 둔다. 실패하면 `false`다. */
+    /**
+     * 일기를 휴지통으로 옮긴다. 본문, 날짜, 시각, 백업 여부는 그대로 둔다. 실패하면 `false`다.
+     * 앱을 켜 둔 채 지난 날을 먼저 센다. 세지 못했는데 옮기면 그 날들이 나중에 이 일기의 30일에서 빠진다.
+     */
     suspend fun moveToTrash(uid: String): Boolean = inOrder {
-        attempt(false) {
-            entries.moveToTrash(uid)
+        countTrashDays() && attempt(false) {
+            db.withTransaction {
+                // 앞에서 저장하지 못한 글이 남아 있으면 함께 옮긴다. 두고 가면 지운 일기가 다음에 되살아난다.
+                if (uid !in openUids) drafts.find(uid)?.let { saveAsEntry(it) }
+                entries.moveToTrash(uid)
+            }
             true
         }
     }.await()
+
+    /** 휴지통의 일기를 원래 날짜로 되돌린다. 본문, 날짜, 시각, 백업 여부는 그대로 둔다. */
+    suspend fun restore(uid: String): RestoreResult = inOrder {
+        attempt(RestoreResult.FAILED) {
+            val restored = entries.restore(uid) > 0 || entries.find(uid) != null
+            if (restored) RestoreResult.RESTORED else RestoreResult.GONE
+        }
+    }.await()
+
+    /** 휴지통의 일기를 완전히 지운다. 휴지통에 없는 일기는 건드리지 않는다. 실패하면 `false`다. */
+    suspend fun deleteForever(uid: String): Boolean = inOrder {
+        attempt(false) {
+            db.withTransaction {
+                entries.deleteForever(uid)
+                // 임시 글이 남으면 다음에 앱을 켤 때 지운 일기가 되살아난다.
+                if (uid !in openUids && entries.find(uid) == null) drafts.delete(uid)
+            }
+            true
+        }
+    }.await()
+
+    /** 휴지통의 남은 날을 지난 날만큼 줄이고 다 된 일기를 지운다. 앱이 보일 때마다 부른다. 같은 날 여러 번 불러도 한 번만 줄어든다. */
+    suspend fun ageTrash() {
+        inOrder { countTrashDays() }.await()
+    }
 
     /**
      * 앱 범위에서 부른 순서대로 하나씩 실행한다. 부른 화면이 닫혀도 끝까지 간다.
@@ -130,6 +177,32 @@ class DiaryStore(
         scope.async(start = CoroutineStart.UNDISPATCHED) { lock.withLock { block() } }
 
     // 아래 함수는 모두 inOrder 안에서만 부른다.
+
+    /**
+     * 앱이 스스로 일기를 지우는 곳은 여기뿐이다(설계 4.7, D23). 오늘 날짜를 기록했으면 `true`다.
+     *
+     * 날짜를 파일에 먼저 기록하고 그다음에 줄인다. 그 사이에 꺼지거나 DB가 실패하면 그만큼 덜 줄어들 뿐이다.
+     * 순서를 바꾸면 같은 날을 켤 때마다 다시 줄인다. 기록이 없거나 읽을 수 없으면 오늘부터 센다.
+     */
+    private suspend fun countTrashDays(): Boolean {
+        val today = time.today()
+        val checked = withContext(Dispatchers.IO) {
+            val last = settings.trashCheckedDate()
+            if (!settings.recordTrashChecked(today)) return@withContext null
+            last ?: today
+        } ?: return false
+        // 폰의 날짜가 뒤로 갔으면 음수다.
+        val passed = ChronoUnit.DAYS.between(checked, today).coerceAtMost(MAX_TRASH_STEP.toLong()).toInt()
+        if (passed > 0) {
+            attempt(Unit) {
+                db.withTransaction {
+                    entries.countDown(passed)
+                    entries.deleteExpired()
+                }
+            }
+        }
+        return true
+    }
 
     internal suspend fun putDraft(uid: String, date: LocalDate, text: String): Boolean = attempt(false) {
         db.withTransaction { drafts.put(nextDraft(uid, date, text)) }

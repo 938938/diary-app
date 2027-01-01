@@ -48,6 +48,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -66,6 +68,9 @@ import java.util.Locale
 
 /** 키보드가 내려가기를 기다리는 가장 긴 시간. 앞뒤로 화면을 그리는 시간까지 더해 0.5초를 넘지 않게 한다. */
 private const val KEYBOARD_MILLIS = 400L
+
+/** 목록에서 일기 하나를 보여주는 줄 수(R20). */
+const val PREVIEW_LINES = 3
 
 /** 모든 화면의 뼈대. 상태 표시줄, 화면 잘린 곳, 키보드를 피해 내용을 놓는다. */
 @Composable
@@ -99,12 +104,20 @@ fun TopBarRow(content: @Composable RowScope.() -> Unit) {
     )
 }
 
-/** 왼쪽에 뒤로 가기, 오른쪽에 글자 버튼을 둔 맨 윗줄. */
+/** 왼쪽에 뒤로 가기와 [title], 오른쪽에 글자 버튼을 둔 맨 윗줄. */
 @Composable
-fun DiaryTopBar(onBack: () -> Unit, actions: @Composable RowScope.() -> Unit) {
+fun DiaryTopBar(onBack: () -> Unit, title: String = "", actions: @Composable RowScope.() -> Unit = {}) {
     TopBarRow {
         DiaryIconButton(R.drawable.ic_back, stringResource(R.string.back), onBack)
-        Spacer(Modifier.weight(1f))
+        if (title.isEmpty()) {
+            Spacer(Modifier.weight(1f))
+        } else {
+            Text(
+                title,
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp).semantics { heading() },
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+            )
+        }
         actions()
     }
 }

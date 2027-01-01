@@ -3,11 +3,13 @@ package com.localdiary.app
 import android.os.Looper
 import com.localdiary.app.data.DiaryTime
 import com.localdiary.app.data.SaveResult
+import com.localdiary.app.data.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import org.robolectric.Shadows.shadowOf
+import java.io.File
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -98,6 +100,24 @@ fun DiaryApp.repairEntryWrites() = repairWrites("entries")
 fun DiaryApp.breakDraftWrites() = breakWrites("drafts")
 
 fun DiaryApp.repairDraftWrites() = repairWrites("drafts")
+
+/** 일기를 지우는 명령이 실패하게 한다. */
+fun DiaryApp.breakEntryDeletes() =
+    execSql("CREATE TRIGGER broken_entries_DELETE BEFORE DELETE ON entries BEGIN SELECT RAISE(ABORT, 'full'); END")
+
+fun DiaryApp.repairEntryDeletes() = execSql("DROP TRIGGER broken_entries_DELETE")
+
+/** 설정 파일에 쓰지 못하게 한다. 저장 공간이 부족할 때와 같다. */
+fun DiaryApp.breakSettingsWrites() = check(settingsFolder().setWritable(false))
+
+fun DiaryApp.repairSettingsWrites() = check(settingsFolder().setWritable(true))
+
+private fun DiaryApp.settingsFolder() = File(dataDir, "shared_prefs").apply { mkdirs() }
+
+/** 휴지통을 마지막으로 센 날짜. 메모리에 있는 값이 아니라 파일에 실제로 쓴 값을 읽는다. */
+fun DiaryApp.trashCheckedOnDisk(): String? = File(settingsFolder(), "${Settings.FILE_NAME}.xml")
+    .takeIf { it.exists() }
+    ?.let { Regex("""name="${Settings.TRASH_CHECKED_DATE}">([^<]*)<""").find(it.readText())?.groupValues?.get(1) }
 
 private fun DiaryApp.breakWrites(table: String, only: String? = null) {
     val condition = only?.let { "WHEN NEW.content = '$it'" }.orEmpty()

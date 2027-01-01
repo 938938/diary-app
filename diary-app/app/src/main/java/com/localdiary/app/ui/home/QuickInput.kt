@@ -205,10 +205,7 @@ class QuickInput(
 
     fun onKeyboardHidden() {
         closing = false
-        saved?.let { date ->
-            val pattern = if (date.year == time.today().year) R.string.date_short else R.string.date_short_with_year
-            notices.info(R.string.saved_on, date, pattern)
-        }
+        saved?.let { notices.info(R.string.saved_on, it, time.today()) }
         saved = null
     }
 

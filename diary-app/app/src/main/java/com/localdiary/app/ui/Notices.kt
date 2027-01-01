@@ -35,8 +35,9 @@ class Notices {
         channel.trySend(Notice(isError = false) { it.getString(text) })
     }
 
-    /** [text]의 `%1$s` 자리에 [datePattern] 모양의 날짜를 넣는다. */
-    fun info(@StringRes text: Int, date: LocalDate, @StringRes datePattern: Int) {
+    /** [text]의 `%1$s` 자리에 [date]를 넣는다. 올해가 아니면 연도까지 적는다. */
+    fun info(@StringRes text: Int, date: LocalDate, today: LocalDate) {
+        val datePattern = if (date.year == today.year) R.string.date_short else R.string.date_short_with_year
         channel.trySend(Notice(isError = false) { it.getString(text, date.format(it, datePattern)) })
     }
 

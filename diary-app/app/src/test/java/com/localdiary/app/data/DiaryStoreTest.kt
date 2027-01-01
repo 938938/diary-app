@@ -223,7 +223,7 @@ class DiaryStoreTest {
         assertTrue(await { store.moveToTrash("a") })
 
         assertEquals(listOf("남을 일기"), entriesOn(day).map { it.content })
-        assertNull(await { store.watch("a").first() })
+        assertEquals(listOf("a"), await { store.watchTrash().first() }.map { it.uid })
         assertEquals(listOf(before[0].copy(trashDaysLeft = 30), before[1]), app.entryRows())
     }
 
