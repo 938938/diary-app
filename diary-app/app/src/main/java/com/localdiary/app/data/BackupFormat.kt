@@ -27,7 +27,7 @@ private const val FORMAT_VERSION = 1
 /** 복구가 받는 일기 하나의 길이. 입력 한도([MAX_ENTRY_LENGTH])의 글이 NFC로 가장 길어져도 들어간다. */
 const val MAX_RESTORED_LENGTH = 300_000
 
-/** 읽는 파일의 가장 큰 크기. 내용을 메모리에 담으므로 한도를 둔다. 한글 2천만 자쯤이라 일기로는 닿지 않는다. */
+/** 백업 파일의 가장 큰 크기. 만들 때와 읽을 때 모두 지킨다. 내용을 메모리에 담으므로 한도를 둔다. 한글 2천만 자쯤이라 일기로는 닿지 않는다. */
 const val MAX_BACKUP_BYTES = 64L * 1024 * 1024
 
 /** 이름이나 값 하나를 읽는 동안 받는 글자 수. 본문이 모두 `\uXXXX`로 적혀 있어도 들어간다. */
@@ -310,23 +310,7 @@ private class BackupReader(input: InputStream, private val onEntry: (BackupEntry
         // 저장할 때는 정리한 본문이 들어가므로 정리한 뒤의 길이를 잰다.
         val content = normalizeDiaryText(entry.content)
         return UID.matches(entry.uid) && uids.add(entry.uid) &&
-            content.isNotBlank() && content.length <= MAX_RESTORED_LENGTH && isStorable(content)
-    }
-
-    /**
-     * SQLite는 짝이 없는 서로게이트를 만나면 바로 뒤의 글자까지 깨뜨린다. 맨 끝에 있을 때만 그대로 남는다.
-     * 그래서 이 앱이 만든 백업에는 중간에 있을 수 없고, 다른 데서 고친 파일이면 깨진 글로 저장하지 말고 거부한다.
-     */
-    private fun isStorable(content: String): Boolean {
-        var i = 0
-        while (i < content.length - 1) {
-            when {
-                !content[i].isSurrogate() -> i++
-                content[i].isHighSurrogate() && content[i + 1].isLowSurrogate() -> i += 2
-                else -> return false
-            }
-        }
-        return true
+            hasDiaryText(content) && content.length <= MAX_RESTORED_LENGTH
     }
 
     private fun toDate(text: String): LocalDate? = try {

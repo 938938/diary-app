@@ -29,6 +29,27 @@ class DiaryFlowTest : AppTest() {
     // 쓰기
 
     @Test
+    fun `쓰기 화면도 보이지 않는 표시뿐인 글은 빈 글로 보고 고칠 때는 원래 일기를 남긴다`() {
+        app.addEntry("2027-01-15", "원래 일기")
+        val before = app.entryRows()
+        inApp { scenario ->
+            openNewEntry()
+            editor.performTextInput("\uFEFF\n")
+            assertFalse(compose.onNodeWithText("저장").isEnabled())
+            scenario.pressBack()
+            waitForHome()
+
+            openEdit("원래 일기")
+            editor.performTextReplacement("\uFEFF")
+            assertFalse(compose.onNodeWithText("저장").isEnabled())
+            scenario.pressBack()
+            waitForNotice("내용이 비어 있어 원래 일기를 그대로 두었어요.")
+        }
+        assertEquals(before, app.entryRows())
+        assertEquals(emptyList<String>(), app.draftTexts())
+    }
+
+    @Test
     fun `저장을 누르면 오늘의 일기가 되어 목록에 나온다`() = inApp {
         openNewEntry()
         editor.assertIsFocused()

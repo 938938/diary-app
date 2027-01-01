@@ -59,6 +59,7 @@ class BackupFormatTest {
             "이모지 \uD83D\uDE00 한글 각 조합형 \u1100\u1161\u11A8 줄\r\n바\r꿈",
             "\uFEFF앞의 표시",
             "끝이 반쪽 이모지 \uD83D",
+            "중간이 반쪽 \uD83D 이모지", "\uDE00 이모지", "\uD83D\uD83D\uDE00",
             "끝이 반쪽 이모지 \uDE00",
             "\"", "\\", "\\n", "\\u0041", "</script>", " \n 가 \n ",
             "가".repeat(MAX_RESTORED_LENGTH),
@@ -188,9 +189,8 @@ class BackupFormatTest {
             // 정리하면 한도를 넘는 글.
             entry("content" to "\"${"\uFB2C".repeat(MAX_ENTRY_LENGTH + 1)}\""),
             entry("content" to "\"${"가".repeat(3_000_000)}\""),
-            // DB에 넣으면 뒤의 글자까지 깨지는 글.
-            entry("content" to "\"반쪽 \\ud83d 이모지\""), entry("content" to "\"\\ude00 이모지\""),
-            entry("content" to "\"\\ud83d\\ud83d\\ude00\""),
+            // 정리하면 비는 글.
+            entry("content" to "\"\\ufeff\""), entry("content" to "\"\\ufffe\\ufeff \\n\""),
             entry("createdAt" to "\"1\""), entry("createdAt" to "1.5"), entry("createdAt" to "1e3"), entry("createdAt" to "true"),
             entry("updatedAt" to "9223372036854775807"), entry("updatedAt" to "9223372036854775808"),
             entry("updatedAt" to "-9223372036854775808"), entry("updatedAt" to "253402300800000"),

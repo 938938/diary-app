@@ -175,6 +175,37 @@ class BackupScreenTest : HomeScreenTest() {
     }
 
     @Test
+    fun `되돌릴 수 없는 일기가 있으면 그 날짜를 알리고 휴지통에 있는지도 적는다`() {
+        for ((trashDaysLeft, text) in listOf(
+            null to "2026년 12월 20일 일기에 문제가 있어 백업하지 못했어요. 방금 만든 파일은 쓰지 마세요.",
+            5 to "휴지통에 있는 2026년 12월 20일 일기에 문제가 있어 백업하지 못했어요. 방금 만든 파일은 쓰지 마세요.",
+        )) {
+            app.database.openHelper.writableDatabase.execSQL("DELETE FROM entries")
+            app.database.openHelper.writableDatabase.execSQL(
+                "INSERT INTO entries VALUES (NULL, 'bad', '2026-12-20', '글', 1, 1, ?, 0)", arrayOf<Any?>(trashDaysLeft),
+            )
+            inApp { scenario ->
+                openBackup()
+                scenario.backUp()
+                waitForText(text)
+                assertFalse(exists(FAILED))
+                scenario.pressBack()
+                waitForHome()
+            }
+        }
+    }
+
+    @Test
+    fun `이미 저장된 빈 일기만 있으면 백업할 수 없다고 적는다`() {
+        app.database.openHelper.writableDatabase.execSQL("INSERT INTO entries VALUES (NULL, 'blank', '2027-01-15', '', 1, 1, NULL, 0)")
+        inApp {
+            openBackup()
+            waitForText("$NEVER\n아직 백업할 일기가 없어요.")
+            assertFalse(compose.onNodeWithText(MAKE).isEnabled())
+        }
+    }
+
+    @Test
     fun `파일 창을 취소하면 아무것도 바뀌지 않고 안내도 없다`() {
         app.addEntry("2027-01-15", "일기")
         val before = app.entryRows()
@@ -204,6 +235,77 @@ class BackupScreenTest : HomeScreenTest() {
             presses.forEach { it() }
             assertEquals(Intent.ACTION_CREATE_DOCUMENT, scenario.picker()!!.action)
             assertNull(scenario.picker())
+        }
+    }
+
+    @Test
+    fun `뒤로 가서 화면이 사라지는 동안에는 버튼을 눌러도 파일 창이 열리지 않는다`() {
+        app.addEntry("2027-01-15", "일기")
+        for (button in listOf(MAKE, IMPORT)) inApp { scenario ->
+            openBackup()
+            waitUntil { compose.onNodeWithText(button).isEnabled() }
+            frameByFrame {
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                framesUntil { exists(button) && anyText("일기 쓰기") }
+                pressing(button)()
+                nextFrame()
+                assertNull(button, scenario.pickerNow())
+            }
+            waitForHome()
+        }
+    }
+
+    @Test
+    fun `파일 창이 열리는 사이에 뒤로 가도 화면에 남아 고른 파일로 이어서 한다`() {
+        app.addEntry("2027-01-15", "일기")
+        for (back in listOf<(ActivityScenario<MainActivity>) -> Unit>(
+            { it.pressBack() },
+            { compose.onNodeWithContentDescription("뒤로 가기").performClick() },
+        )) inApp { scenario ->
+            openBackup()
+            waitUntil { compose.onNodeWithText(MAKE).isEnabled() }
+            pressing(MAKE)()
+            back(scenario)
+            compose.waitForIdle()
+            scenario.choose(scenario.picker()!!, file)
+            waitForText("일기 1개를 백업했어요.")
+            scenario.pressBack()
+            waitForHome()
+        }
+    }
+
+    @Test
+    fun `화면이 나타나는 중에 눌러도 파일 창이 열리고 그 사이의 뒤로 가기는 막힌다`() {
+        app.addEntry("2027-01-15", "일기")
+        inApp { scenario ->
+            frameByFrame {
+                compose.onNodeWithContentDescription("메뉴").performClick()
+                framesUntil { exists("백업·복구") }
+                pressing("백업·복구")()
+                framesUntil { exists(IMPORT) && anyText("일기 쓰기") }
+                pressing(IMPORT)()
+            }
+            // 화면이 다 나타난 뒤에도 파일 창은 아직 뜨지 않았다.
+            scenario.pressBack()
+            putFile(entry(1, "가"))
+            scenario.choose(scenario.picker()!!, file)
+            waitForText("합치기")
+        }
+    }
+
+    @Test
+    fun `파일 창을 취소하거나 결과 없이 돌아와도 뒤로 갈 수 있다`() {
+        app.addEntry("2027-01-15", "일기")
+        for (cancels in listOf(true, false)) inApp { scenario ->
+            openBackup()
+            waitUntil { compose.onNodeWithText(MAKE).isEnabled() }
+            compose.onNodeWithText(MAKE).performClick()
+            val intent = scenario.picker()!!
+            scenario.hideAndShow()
+            if (cancels) scenario.choose(intent, null)
+            scenario.pressBack()
+            waitForHome()
+            assertFalse(exists(MAKE))
         }
     }
 
@@ -553,6 +655,10 @@ class BackupScreenTest : HomeScreenTest() {
 
     private fun ActivityScenario<MainActivity>.picker(): Intent? {
         compose.waitForIdle()
+        return pickerNow()
+    }
+
+    private fun ActivityScenario<MainActivity>.pickerNow(): Intent? {
         var intent: Intent? = null
         onActivity { intent = shadowOf(it).nextStartedActivityForResult?.intent }
         return intent

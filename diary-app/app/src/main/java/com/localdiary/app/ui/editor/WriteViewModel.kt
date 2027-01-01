@@ -17,6 +17,7 @@ import com.localdiary.app.data.DiaryStore
 import com.localdiary.app.data.DiaryTime
 import com.localdiary.app.data.SaveResult
 import com.localdiary.app.data.Writing
+import com.localdiary.app.data.hasDiaryText
 import com.localdiary.app.diaryApp
 import com.localdiary.app.ui.Notices
 import com.localdiary.app.ui.Routes
@@ -88,7 +89,7 @@ class WriteViewModel(
         if (wasFinishing && !started.isChanged) {
             // 저장하거나 버리는 사이에 시스템이 앱을 끝냈고 그 일은 끝까지 갔다. 이미 끝난 글의 쓰기 화면을 다시 열지 않는다.
             started.close()
-            val saved = started.text.isNotBlank() && started.date == showDate
+            val saved = hasDiaryText(started.text) && started.date == showDate
             _state.update { it.copy(closed = true, showDate = showDate.takeIf { saved }) }
             return
         }
@@ -111,7 +112,7 @@ class WriteViewModel(
         if (newDate == null) return
         viewModelScope.launch {
             val editor = _state.first { it.editor != null || it.closed }.editor
-            if (editor?.text?.text?.isBlank() == true) saveAndClose()
+            if (editor != null && !hasDiaryText(editor.text.text)) saveAndClose()
         }
     }
 

@@ -21,7 +21,10 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [26, 35])
 class MainActivityTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val mainThread = MainThreadRule()
+
+    @get:Rule(order = 1)
     val compose = createAndroidComposeRule<MainActivity>()
 
     @Test

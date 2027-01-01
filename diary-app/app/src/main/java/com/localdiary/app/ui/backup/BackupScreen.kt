@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.res.Resources
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
@@ -46,10 +47,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.localdiary.app.R
+import com.localdiary.app.data.BackupFailure
 import com.localdiary.app.data.BackupState
 import com.localdiary.app.data.RestoreFailure
 import com.localdiary.app.ui.DiaryScreen
@@ -65,6 +68,7 @@ import java.time.ZonedDateTime
 @Composable
 fun BackupScreen(
     snackbar: SnackbarHostState,
+    isOnTop: () -> Boolean,
     onClose: () -> Unit,
     viewModel: BackupViewModel = viewModel(factory = BackupViewModel.Factory),
 ) {
@@ -73,9 +77,10 @@ fun BackupScreen(
     val resources = LocalResources.current
     val working = state is BackupState.Working
 
-    // 잇달아 눌러도 파일 창이 두 개 열리지 않게 한다.
+    // 파일 창을 열고 있다. 이때 또 열거나 화면을 나가면, 파일을 골라도 받을 곳이 없어 빈 파일만 남는다.
     var picking by remember { mutableStateOf(false) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { picking = false }
+    // 결과 없이 돌아와도 풀린다. 화면의 것을 쓰면 화면이 나타나는 중에 눌렀을 때 파일 창이 뜨기도 전에 풀린다.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME, LocalActivity.current as LifecycleOwner) { picking = false }
     // 파일 창을 보는 사이에 시스템이 앱을 끝내도, 되살아난 화면이 고른 파일을 받는다.
     val create = rememberLauncherForActivityResult(CreateDocument("application/json")) { file ->
         picking = false
@@ -86,7 +91,7 @@ fun BackupScreen(
         if (file != null) viewModel.check(file)
     }
     fun <T> pick(launcher: ManagedActivityResultLauncher<T, *>, input: T) {
-        if (picking) return
+        if (picking || !isOnTop()) return
         try {
             launcher.launch(input)
             picking = true
@@ -96,11 +101,13 @@ fun BackupScreen(
     }
 
     val close = {
-        // 결과를 보고 나갔으면 다음에 열 때는 보여주지 않는다.
-        viewModel.dismiss()
-        onClose()
+        if (!working && !picking) {
+            // 결과를 보고 나갔으면 다음에 열 때는 보여주지 않는다.
+            viewModel.dismiss()
+            onClose()
+        }
     }
-    BackHandler { if (!working) close() }
+    BackHandler(onBack = close)
 
     DiaryScreen(
         snackbar = snackbar,
@@ -199,7 +206,7 @@ private fun BackupStatus(state: BackupState) {
                 stringResource(R.string.backup_done_with_trash, state.count.entries, state.count.trashed)
             },
         )
-        BackupState.BackupFailed -> Outcome(stringResource(R.string.backup_failed), isError = true)
+        is BackupState.BackupFailed -> Outcome(failureText(state.reason), isError = true)
         else -> Unit
     }
 }
@@ -217,6 +224,16 @@ private fun RestoreStatus(state: BackupState) {
         )
         else -> Unit
     }
+}
+
+@Composable
+private fun failureText(reason: BackupFailure): String = when (reason) {
+    BackupFailure.Unknown -> stringResource(R.string.backup_failed)
+    BackupFailure.TooLarge -> stringResource(R.string.backup_too_large)
+    is BackupFailure.BadEntry -> stringResource(
+        if (reason.trashed) R.string.backup_bad_entry_in_trash else R.string.backup_bad_entry,
+        reason.date.format(R.string.date_short_with_year),
+    )
 }
 
 private fun reasonText(resources: Resources, reason: RestoreFailure): String = when (reason) {

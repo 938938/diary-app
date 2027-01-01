@@ -282,6 +282,28 @@ class QuickInputTest : HomeScreenTest() {
     }
 
     @Test
+    fun `보이지 않는 표시뿐인 글은 빈 글과 같아서 저장할 수 없고 나가면 사라진다`() {
+        // 저장이나 묻는 창을 거치면 여기서 걸린다.
+        app.breakEntryWrites()
+        for (text in listOf("\uFEFF", "\uFFFE\uFEFF \n")) for (leave in listOf("뒤로 가기", "취소", "다른 날짜")) inApp { scenario ->
+            // 빈칸이 섞였으면 `[취소]`는 빈칸만 쓴 글처럼 먼저 묻는다.
+            val asks = leave == "취소" && text.length > 1
+            type(text)
+            compose.onNodeWithText("저장").assertIsNotEnabled()
+            letDraftRun()
+            when (leave) {
+                "뒤로 가기" -> scenario.pressBack()
+                "취소" -> { click("취소"); if (asks) click("버리기") }
+                else -> { unfold(); day("2027년 1월 8일").performClick() }
+            }
+            waitUntil { !hasBar() }
+            assertEquals(leave, "", quick.text())
+            assertEquals(leave, emptyList<String>(), app.draftTexts())
+            assertEquals(leave, emptyList<Any>(), app.entryRows())
+        }
+    }
+
+    @Test
     fun `빈칸과 줄바꿈뿐인 글은 어느 길로도 저장되지 않고 하려던 일은 바로 된다`() {
         app.addEntry("2027-01-08", "지난 일기")
         // 저장할 것이 없으므로 저장 공간이 없어도 막히지 않는다.

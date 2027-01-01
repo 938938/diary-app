@@ -61,6 +61,8 @@ data class Draft(
 /** 하루에 쓴 일기의 수. */
 data class DateCount(val date: LocalDate, val count: Int)
 
+data class BlankEntry(val content: String, val trashDaysLeft: Int?)
+
 @Dao
 interface EntryDao {
     @Query("SELECT * FROM entries WHERE trashDaysLeft IS NULL AND date = :date ORDER BY createdAt ASC, id ASC")
@@ -102,6 +104,14 @@ interface EntryDao {
     @Query("SELECT COUNT(*) - COUNT(trashDaysLeft) AS entries, COUNT(trashDaysLeft) AS trashed FROM entries")
     fun watchCount(): Flow<EntryCount>
 
+    /** 본문이 비어 보이는 일기. 빈 글인지는 [hasDiaryText]로 다시 판정한다. [blanks]는 앞뒤에서 떼어 볼 글자다. */
+    @Query("SELECT content, trashDaysLeft FROM entries WHERE trim(content, :blanks) = ''")
+    suspend fun maybeBlank(blanks: String): List<BlankEntry>
+
+    /** 본문을 다시 쓰지 않고 휴지통과 백업 여부만 바꾼다. */
+    @Query("UPDATE entries SET trashDaysLeft = :trashDaysLeft, backedUp = :backedUp WHERE id = :id")
+    suspend fun setState(id: Long, trashDaysLeft: Int?, backedUp: Boolean)
+
     /** 그 뒤에 고친 일기는 `updatedAt`이 달라 바뀌지 않는다. */
     @Query("UPDATE entries SET backedUp = 1 WHERE uid = :uid AND updatedAt = :updatedAt AND backedUp = 0")
     suspend fun markBackedUp(uid: String, updatedAt: Long)
@@ -109,6 +119,7 @@ interface EntryDao {
     @Insert
     suspend fun insert(entry: Entry)
 
+    /** 본문까지 모두 다시 쓴다. [normalizeDiaryText]를 거친 본문이어야 한다. 아니면 SQLite가 글자를 바꿀 수 있다. */
     @Update
     suspend fun update(entry: Entry)
 

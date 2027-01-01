@@ -14,6 +14,7 @@ import com.localdiary.app.data.DiaryStore
 import com.localdiary.app.data.DiaryTime
 import com.localdiary.app.data.SaveResult
 import com.localdiary.app.data.Writing
+import com.localdiary.app.data.hasDiaryText
 import com.localdiary.app.ui.Notices
 import com.localdiary.app.ui.entryInputLimit
 import kotlinx.coroutines.CoroutineScope
@@ -41,7 +42,7 @@ class QuickInput(
 ) {
     val text = TextFieldState()
 
-    private val hasText by derivedStateOf { text.text.isNotBlank() }
+    private val hasText by derivedStateOf { hasDiaryText(text.text) }
 
     /** 입력칸이 선택되어 있는지. */
     var typing by mutableStateOf(false)
@@ -58,7 +59,8 @@ class QuickInput(
         private set
 
     /** 쓰기 화면으로 넘어가는 중. 사라지는 메인에서 버튼 줄이 쓰기 버튼으로 바뀌며 튀지 않게 한다. */
-    private var handing by mutableStateOf(false)
+    var handing by mutableStateOf(false)
+        private set
 
     /** 입력 중이거나 글이 남아 있다. 쓰기 버튼 대신 `[취소] [넓게 쓰기] [저장]`이 보인다. */
     val active: Boolean get() = typing || hasText || closing || handing
@@ -114,7 +116,7 @@ class QuickInput(
      */
     suspend fun settle(next: () -> Unit): Boolean = turn.withLock {
         val writing = current()
-        if (writing != null && writing.text.isNotBlank()) {
+        if (writing != null && hasDiaryText(writing.text)) {
             if (whileBusy { writing.save() } == SaveResult.FAILED) {
                 notices.error(R.string.save_failed)
                 return false
@@ -200,7 +202,7 @@ class QuickInput(
     fun onFocus(focused: Boolean) {
         typing = focused
         // 빈칸과 줄바꿈만 남아 있으면 글이 없는 것과 같다.
-        if (!focused && !busy && !askDiscard && text.text.isBlank()) dropBlank()
+        if (!focused && !busy && !askDiscard && !hasDiaryText(text.text)) dropBlank()
     }
 
     fun onKeyboardHidden() {

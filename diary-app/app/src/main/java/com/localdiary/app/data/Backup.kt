@@ -14,6 +14,7 @@ import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
 import java.io.InputStream
 import java.io.OutputStream
+import java.time.LocalDate
 
 /** 사용자가 고른 파일을 여닫는다. 테스트는 중간에 실패하는 저장소 앱을 흉내 낸다. */
 interface BackupFiles {
@@ -38,6 +39,20 @@ data class EntryCount(val entries: Int, val trashed: Int) {
 /** 복구한 결과(설계 5장). 네 수를 더하면 파일에 든 일기의 수다. */
 data class MergeResult(val added: Int = 0, val updated: Int = 0, val revived: Int = 0, val unchanged: Int = 0)
 
+/** 백업하지 못한 이유. */
+sealed interface BackupFailure {
+    /** 쓰거나 확인하지 못했다. 다시 하면 될 수 있다. */
+    data object Unknown : BackupFailure
+
+    /** 이 날짜의 일기를 되돌릴 수 있게 적지 못했다. 그 일기를 고치기 전에는 다시 해도 안 된다. */
+    data class BadEntry(val date: LocalDate, val trashed: Boolean) : BackupFailure
+
+    /** 파일 하나의 한도를 넘었다. */
+    data object TooLarge : BackupFailure
+}
+
+private class BackupBlocked(val reason: BackupFailure) : Exception()
+
 sealed interface BackupState {
     data object Idle : BackupState
 
@@ -45,7 +60,7 @@ sealed interface BackupState {
 
     data class BackedUp(val count: EntryCount) : BackupState
 
-    data object BackupFailed : BackupState
+    data class BackupFailed(val reason: BackupFailure) : BackupState
 
     /** 파일 검사를 마치고 합쳐도 되는지 묻는 중. 아직 아무것도 바꾸지 않았다. */
     class Confirm(val exportedAt: Long?, val count: EntryCount, internal val entries: List<BackupEntry>) : BackupState
@@ -65,11 +80,24 @@ class Backup(
     private val files: BackupFiles,
     private val time: DiaryTime,
     private val scope: CoroutineScope,
+    /** 만드는 파일의 가장 큰 크기. 복구가 받는 [MAX_BACKUP_BYTES]를 넘으면 안 된다. */
+    private val maxBytes: Long = MAX_BACKUP_BYTES,
 ) {
     private val _state = MutableStateFlow<BackupState>(BackupState.Idle)
     val state: StateFlow<BackupState> = _state.asStateFlow()
 
-    fun backUp(to: Uri) = work(restoring = false, onFailure = { BackupState.BackupFailed }) { makeBackup(to) }
+    fun backUp(to: Uri) = work(
+        restoring = false,
+        onFailure = { e ->
+            BackupState.BackupFailed(
+                when (e) {
+                    is BackupBlocked -> e.reason
+                    is OutOfMemoryError -> BackupFailure.TooLarge
+                    else -> BackupFailure.Unknown
+                },
+            )
+        },
+    ) { makeBackup(to) }
 
     /** 파일을 끝까지 검사하고 합쳐도 되는지 묻는다. */
     fun check(from: Uri) = work(
@@ -126,24 +154,20 @@ class Backup(
 
     private suspend fun makeBackup(to: Uri): BackupState {
         val exportedAt = time.now()
-        val out = ByteArrayOutputStream()
+        val out = LimitedBytes(maxBytes)
         val writer = BackupWriter(out, exportedAt)
         val written = mutableListOf<Written>()
-        var trashed = 0
         store.exportEntries { entry ->
             val saved = with(entry) { BackupEntry(uid, date, content, createdAt, updatedAt, trashDaysLeft != null) }
             writer.add(saved)
-            written += Written(saved.uid, saved.updatedAt, saved.hashCode())
-            if (saved.trashed) trashed++
+            written += Written(saved.uid, saved.updatedAt, saved.date, saved.trashed, saved.hashCode())
         }
         writer.finish()
         // 빈 백업으로 좋은 백업 파일을 덮어쓰지 않는다(D12).
         check(written.isNotEmpty())
         val bytes = out.toByteArray()
         // 복구할 때와 같은 방법으로 먼저 읽어 본다. 되돌릴 수 없는 백업이면 고른 파일을 건드리기 전에 그만둔다.
-        var read = 0
-        readBackup(bytes.inputStream()) { check(written[read++].hash == it.hashCode()) }
-        check(read == written.size)
+        readBack(bytes, written)
 
         files.openWrite(to).use { it.write(bytes) }
         // 바이트가 모두 같으면 일기의 수도 위에서 확인한 것과 같다.
@@ -151,10 +175,44 @@ class Backup(
 
         store.markBackedUp(written.associate { it.uid to it.updatedAt })
         settings.recordLastBackup(exportedAt)
+        val trashed = written.count { it.trashed }
         return BackupState.BackedUp(EntryCount(written.size - trashed, trashed))
     }
 
-    private class Written(val uid: String, val updatedAt: Long, val hash: Int)
+    /** 문제가 있으면 어느 일기 때문인지 알 수 있게 던진다. */
+    private fun readBack(bytes: ByteArray, written: List<Written>) {
+        var read = 0
+        try {
+            readBackup(bytes.inputStream()) { entry ->
+                val expected = written[read++]
+                if (expected.hash != entry.hashCode()) throw expected.problem()
+            }
+        } catch (e: BackupRejected) {
+            throw (e.reason as? RestoreFailure.BadEntry)?.let { written[it.number - 1].problem() } ?: e
+        }
+        check(read == written.size)
+    }
+
+    private class Written(val uid: String, val updatedAt: Long, val date: LocalDate, val trashed: Boolean, val hash: Int) {
+        fun problem() = BackupBlocked(BackupFailure.BadEntry(date, trashed))
+    }
+}
+
+/** 한도를 넘으면 메모리를 더 쓰지 않고 그만둔다. */
+private class LimitedBytes(private val limit: Long) : ByteArrayOutputStream() {
+    override fun write(byte: Int) {
+        check(1)
+        super.write(byte)
+    }
+
+    override fun write(bytes: ByteArray, offset: Int, length: Int) {
+        check(length)
+        super.write(bytes, offset, length)
+    }
+
+    private fun check(more: Int) {
+        if (size().toLong() + more > limit) throw BackupBlocked(BackupFailure.TooLarge)
+    }
 }
 
 private fun InputStream.hasExactly(expected: ByteArray): Boolean {

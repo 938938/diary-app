@@ -52,6 +52,15 @@ class SearchStoreTest {
     }
 
     @Test
+    fun `붙여 넣은 검색어 맨 앞의 보이지 않는 표시는 무시하고 반쪽 글자는 저장된 모양으로 찾는다`() {
+        for (text in listOf("\uFEFF한강공원", "반쪽\uD83D 글자", "중간\uFEFF표시")) app.addEntry("2027-01-15", text)
+        assertEquals(listOf("한강공원"), found("\uFEFF공원"))
+        assertEquals(listOf("반쪽\uFFFD 글자"), found("쪽\uD83D 글"))
+        assertEquals(listOf("중간\uFEFF표시"), found("간\uFEFF표"))
+        assertEquals("", searchQuery("\uFEFF"))
+    }
+
+    @Test
     fun `조합형으로 입력해도, 영어의 대소문자가 달라도 찾는다`() {
         app.addEntry("2027-01-15", "한강공원")
         app.addEntry("2027-01-15", "Hello World")

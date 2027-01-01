@@ -80,7 +80,12 @@ class DiaryStore(
 
     fun watchTrash(): Flow<List<Entry>> = entries.watchTrash()
 
-    fun watchCount(): Flow<EntryCount> = entries.watchCount()
+    /** 백업할 수 있는 일기의 수. 본문이 빈 일기는 백업에 넣지 않으므로 세지 않는다. */
+    fun watchCount(): Flow<EntryCount> = entries.watchCount().map { all ->
+        val blank = entries.maybeBlank(BLANKS).filter { !hasDiaryText(it.content) }
+        val trashed = blank.count { it.trashDaysLeft != null }
+        EntryCount(entries = all.entries - (blank.size - trashed), trashed = all.trashed - trashed)
+    }
 
     /** [query]가 본문에 있는 일기를 최근 날짜부터. [query]는 [searchQuery]를 거친 비어 있지 않은 글자다. */
     fun watchMatches(query: String): Flow<List<FoundEntry>> = entries.watchMatches(likePattern(query))
@@ -182,6 +187,7 @@ class DiaryStore(
     /**
      * 백업할 일기를 휴지통까지 하나씩 [write]에 넘긴다. 넘기는 동안 일기가 바뀌지 않는다. 읽지 못하면 오류를 던진다.
      * 앞에서 일기로 저장하지 못한 글은 다시 저장해 보고, 그래도 안 되면 저장했을 때의 모습으로 넘긴다. 백업에서 빠지지 않게 한다.
+     * 본문이 빈 일기는 잃을 글이 없고 복구할 수도 없으므로 넘기지 않는다.
      */
     suspend fun exportEntries(write: (Entry) -> Unit) {
         saveLeftovers(except = emptySet())
@@ -191,7 +197,8 @@ class DiaryStore(
                 val unsaved = drafts.all().filter { it.uid !in skip }.associateByTo(LinkedHashMap()) { it.uid }
                 for (uid in entries.allUids()) {
                     val saved = checkNotNull(entries.find(uid))
-                    write(unsaved.remove(uid)?.let { entryOf(it, saved) } ?: saved)
+                    val entry = unsaved.remove(uid)?.let { entryOf(it, saved) } ?: saved
+                    if (hasDiaryText(entry.content)) write(entry)
                 }
                 unsaved.values.forEach { draft -> entryOf(draft, saved = null)?.let(write) }
             }
@@ -275,7 +282,8 @@ class DiaryStore(
     }
 
     /** 내용이 그대로면 마지막으로 입력한 시각을 지킨다. */
-    private suspend fun nextDraft(uid: String, date: LocalDate, text: String): Draft {
+    private suspend fun nextDraft(uid: String, date: LocalDate, typed: String): Draft {
+        val text = storableText(typed)
         val last = drafts.find(uid)
         val now = time.now()
         return when {
@@ -288,14 +296,12 @@ class DiaryStore(
     private suspend fun mergeEntry(file: BackupEntry, result: MergeResult): MergeResult {
         val content = normalizeDiaryText(file.content)
         val mine = entries.find(file.uid)
-        // SQLite는 맨 앞의 U+FEFF를 글자가 아닌 표시로 보고 버리고, U+FFFE면 글 전체를 뒤집어 읽는다. 하나 더 붙여 그것을 버리게 한다.
-        val stored = if (content[0] == '\uFEFF' || content[0] == '\uFFFE') "\uFEFF$content" else content
         if (mine == null) {
             entries.insert(
                 Entry(
                     uid = file.uid,
                     date = file.date,
-                    content = stored,
+                    content = content,
                     createdAt = file.createdAt,
                     updatedAt = file.updatedAt,
                     trashDaysLeft = if (file.trashed) TRASH_DAYS else null,
@@ -304,10 +310,10 @@ class DiaryStore(
             )
             return result.copy(added = result.added + 1)
         }
-        val sameText = mine.date == file.date && mine.content == content
+        val sameText = mine.date == file.date && normalizeDiaryText(mine.content) == content
         val newer = file.updatedAt > mine.updatedAt
         val latest = if (newer) {
-            mine.copy(date = file.date, content = stored, createdAt = file.createdAt, updatedAt = file.updatedAt)
+            mine.copy(date = file.date, content = content, createdAt = file.createdAt, updatedAt = file.updatedAt)
         } else {
             mine
         }
@@ -316,7 +322,10 @@ class DiaryStore(
             trashDaysLeft = if (file.trashed) mine.trashDaysLeft else null,
             backedUp = mine.backedUp || newer || sameText && file.updatedAt == mine.updatedAt,
         )
-        if (merged != mine) entries.update(merged)
+        when {
+            newer -> entries.update(merged)
+            merged != mine -> entries.setState(mine.id, merged.trashDaysLeft, merged.backedUp)
+        }
         return when {
             mine.trashDaysLeft != null && merged.trashDaysLeft == null -> result.copy(revived = result.revived + 1)
             newer && !sameText -> result.copy(updated = result.updated + 1)
@@ -332,7 +341,11 @@ class DiaryStore(
             entry == null -> if (saved == null) SaveResult.EMPTY else SaveResult.KEPT_ORIGINAL
             entry == saved -> SaveResult.UNCHANGED
             else -> {
-                if (saved == null) entries.insert(entry) else entries.update(entry)
+                when {
+                    saved == null -> entries.insert(entry)
+                    entry.updatedAt == saved.updatedAt -> entries.setState(saved.id, entry.trashDaysLeft, entry.backedUp)
+                    else -> entries.update(entry)
+                }
                 SaveResult.SAVED
             }
         }
@@ -344,7 +357,7 @@ class DiaryStore(
     private fun entryOf(draft: Draft, saved: Entry?): Entry? {
         val content = normalizeDiaryText(draft.content)
         return when {
-            content.isBlank() -> null
+            !hasDiaryText(content) -> null
             saved == null -> Entry(
                 uid = draft.uid,
                 date = draft.date,
@@ -352,7 +365,7 @@ class DiaryStore(
                 createdAt = draft.createdAt,
                 updatedAt = draft.updatedAt,
             )
-            content != saved.content || draft.date != saved.date -> saved.copy(
+            content != normalizeDiaryText(saved.content) || draft.date != saved.date -> saved.copy(
                 date = draft.date,
                 content = content,
                 // 폰 시계가 뒤로 가도 나중에 고친 쪽이 복구할 때 이기게 한다.
@@ -371,5 +384,12 @@ class DiaryStore(
     } catch (e: Exception) {
         Log.e("Diary", "일기 DB 작업 실패", e)
         onFailure
+    }
+
+    private companion object {
+        /** 빈 글에 있을 수 있는 모든 글자. SQLite가 맨 앞의 U+FEFF를 버리므로 빈칸이 앞에 오게 한다. */
+        val BLANKS by lazy {
+            " " + ('\u0000'..'\uFFFE').filter { it.isWhitespace() || it == '\uFEFF' || it == '\uFFFE' }.joinToString("")
+        }
     }
 }

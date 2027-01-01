@@ -4,7 +4,6 @@ import android.app.Dialog
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -25,6 +24,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -41,6 +41,7 @@ import androidx.test.core.app.ActivityScenario
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowDialog
 
@@ -131,8 +132,6 @@ abstract class HomeScreenTest : AppTest() {
         val deadline = System.nanoTime() + 10_000_000_000
         while (!done()) {
             assertTrue("10초 안에 되지 않았다", System.nanoTime() < deadline)
-            // 시계를 멈춘 동안에는 상태가 바뀐 것이 화면에 저절로 전해지지 않을 때가 있다.
-            compose.runOnUiThread { Snapshot.sendApplyNotifications() }
             nextFrame()
             Thread.sleep(2)
         }
@@ -179,9 +178,18 @@ abstract class HomeScreenTest : AppTest() {
     protected fun waitForHide(scenario: ActivityScenario<MainActivity>) {
         var frames = 0
         while (scenario.keyboardRequested()) {
-            assertTrue("키보드를 내리지 않는다", frames++ < 10)
+            if (frames++ == 10) fail("키보드를 내리지 않는다. ${stuckState()}")
             nextFrame()
         }
+    }
+
+    /** 누름, 저장, 화면 가운데 어디에서 멈췄는지 가릴 수 있는 것들. 글은 적지 않는다. */
+    private fun stuckState(): String {
+        val fields = compose.onAllNodes(keyIsDefined(SemanticsProperties.EditableText)).fetchSemanticsNodes()
+        val focused = fields.map { it.config.getOrNull(SemanticsProperties.Focused) }
+        val save = compose.onAllNodesWithText("저장").fetchSemanticsNodes().map { SemanticsProperties.Disabled !in it.config }
+        return "일기 ${app.entryRows().size}개, 임시 글 ${app.draftTexts().size}개, 입력칸 선택 $focused, [저장] 켜짐 $save, " +
+            "쓰던 글 길이 ${fields.map { it.config[SemanticsProperties.EditableText].length }}, 화면 시계 ${compose.mainClock.currentTime}"
     }
 
     /** 메인의 `⋮` 메뉴에서 휴지통을 연다. */

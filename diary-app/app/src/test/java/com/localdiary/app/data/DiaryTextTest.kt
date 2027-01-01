@@ -28,6 +28,31 @@ class DiaryTextTest {
         val text = "\n\n  \t가  \n\n\n 나 \n\n"
         assertEquals(text, normalizeDiaryText(text))
     }
+
+    @Test
+    fun `맨 앞의 보이지 않는 표시만 떼고 짝 없는 서로게이트는 바꾼다`() {
+        for ((text, expected) in listOf(
+            "\uFEFF\uFFFE\uFEFF 글" to " 글",
+            " \uFEFF글\uFFFE" to " \uFEFF글\uFFFE",
+            "\uFEFF" to "",
+            "\uD83D" to "\uFFFD",
+            "\uDE00\uD83D\uDE00\uD83D" to "\uFFFD\uD83D\uDE00\uFFFD",
+            "\uD83D\r\n\uDE00" to "\uFFFD\n\uFFFD",
+        )) {
+            assertEquals(expected, normalizeDiaryText(text))
+            assertEquals("한 번 더 해도 같다", expected, normalizeDiaryText(expected))
+        }
+        // 임시 글은 줄바꿈과 조합을 쓰던 그대로 둔다.
+        assertEquals("가\r\n\u1100\u1161", storableText("\uFEFF가\r\n\u1100\u1161"))
+    }
+
+    @Test
+    fun `빈 글의 판정은 정리한 글이 비었는지와 언제나 같다`() {
+        val chars = (0..0xFFFF).map { it.toChar() }
+        for (text in chars.map { "$it" } + chars.map { "\uFEFF$it\n" } + chars.map { " $it" } + listOf("", "\uFEFF\uFFFE", " \uFEFF")) {
+            assertEquals(text.map { it.code }.toString(), normalizeDiaryText(text).isNotBlank(), hasDiaryText(text))
+        }
+    }
 }
 
 class DiaryTimeTest {

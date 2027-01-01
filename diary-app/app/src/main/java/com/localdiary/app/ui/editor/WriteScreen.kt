@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.localdiary.app.R
+import com.localdiary.app.data.hasDiaryText
 import com.localdiary.app.ui.DROPDOWN_START
 import com.localdiary.app.ui.DiaryScreen
 import com.localdiary.app.ui.DiaryTextButton
@@ -76,7 +77,7 @@ fun WriteScreen(
         topBar = {
             DiaryTopBar(onBack = viewModel::saveAndClose) {
                 if (editor != null) {
-                    val hasText by remember(editor) { derivedStateOf { editor.text.text.isNotBlank() } }
+                    val hasText by remember(editor) { derivedStateOf { hasDiaryText(editor.text.text) } }
                     DiaryTextButton(stringResource(R.string.cancel), viewModel::cancel, enabled = !state.busy)
                     DiaryTextButton(
                         stringResource(R.string.save),

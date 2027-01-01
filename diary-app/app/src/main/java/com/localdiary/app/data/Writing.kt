@@ -39,7 +39,7 @@ class Writing internal constructor(
     val isMoved: Boolean get() = date != originalDate
 
     /** 쓰기 시작할 때의 일기(새 일기면 빈 글)와 달라졌는지. */
-    val isChanged: Boolean get() = isMoved || normalizeDiaryText(text) != originalText
+    val isChanged: Boolean get() = isMoved || normalizeDiaryText(text) != normalizeDiaryText(originalText)
 
     /** 글이 바뀔 때마다 부른다. 입력이 멈추면, 계속 입력 중이면 일정한 간격으로 임시 저장한다. */
     fun edit(newText: String) {

@@ -19,6 +19,8 @@ import com.localdiary.app.repairEntryWrites
 import com.localdiary.app.repairReads
 import com.localdiary.app.repairSettingsWrites
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -45,10 +47,13 @@ import java.time.Duration
 import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 
 private const val A = "aaaaaaaa-0000-4000-8000-000000000001"
 private const val B = "bbbbbbbb-0000-4000-8000-000000000002"
 private const val C = "cccccccc-0000-4000-8000-000000000003"
+
+private val FAILED = BackupState.BackupFailed(BackupFailure.Unknown)
 
 /** 백업과 복구가 DB와 파일을 바꾸는 방법(R2). 화면은 거치지 않는다. 시계는 2027년 1월 15일 오전 9시에서 시작한다. */
 @RunWith(RobolectricTestRunner::class)
@@ -68,29 +73,126 @@ class BackupTest {
         add(A, "첫 줄\n\n  셋째 줄 \"따옴표\" \\역슬래시\\ 😀👨‍👩‍👧\n\n", date = "2027-01-15", createdAt = 5, updatedAt = 9)
         add(B, "가나다라\n".repeat(20_000), date = "1900-01-01", createdAt = -7, updatedAt = 8)
         add(C, "지운 일기 \u0000\u2028", date = "2100-12-31", trashDaysLeft = 3)
-        add(id(4), "끝이 반쪽 \uD83D")
-        add(id(5), "\uFEFF앞의 표시")
-        // 직접 넣을 때도 SQLite가 바꾸는 글자가 있으므로 실제로 저장된 글과 견준다.
         val before = app.entryRows()
-        assertEquals(BackupState.BackedUp(EntryCount(4, 1)), backUp())
+        assertEquals(BackupState.BackedUp(EntryCount(2, 1)), backUp())
 
         clearEntries()
-        assertEquals(BackupState.Restored(MergeResult(added = 5)), restore())
+        assertEquals(BackupState.Restored(MergeResult(added = 3)), restore())
         assertEquals(before.map { it.identity() }.toSet(), app.entryRows().map { it.identity() }.toSet())
         assertEquals("휴지통은 30일부터 다시 센다", 30, row(C).trashDaysLeft)
         assertEquals(listOf(1), app.entryRows().map { it.backedUp }.distinct())
     }
 
+    // 보이지 않는 표시와 짝 없는 서로게이트
+
     @Test
-    fun `맨 앞의 특별한 글자도 복구한 뒤 그대로다`() {
-        val texts = listOf("\uFEFF글", "\uFEFF\uFEFF글", "\uFFFE글")
+    fun `보이지 않는 표시만 든 글은 저장되지 않고 뒤의 백업도 막지 않는다`() {
+        app.addEntry("2027-01-15", "일기")
+        for (text in listOf("\uFEFF", "\uFFFE", "\uFEFF\n", "\uFEFF\uFFFE\uFEFF \n\u3000")) {
+            val result = write(text)
+            assertEquals(hex(text), BackupState.BackedUp(EntryCount(1, 0)), backUp())
+            assertEquals(hex(text), SaveResult.EMPTY, result)
+            assertEquals(hex(text), 1, app.entryRows().size)
+        }
+    }
+
+    @Test
+    fun `저장하면 맨 앞의 표시만 떼고 짝 없는 서로게이트는 뒤 글자를 깨뜨리지 않는다`() {
+        for ((text, saved) in listOf(
+            "\uFEFF글" to "글",
+            "\uFEFF\uFEFF글" to "글",
+            "\uFFFE글" to "글",
+            "글\uFEFF 끝\uFEFF" to "글\uFEFF 끝\uFEFF",
+            "앞\uD83D뒤" to "앞\uFFFD뒤",
+            "앞\uDE00뒤" to "앞\uFFFD뒤",
+            "\uD83D\uD83D\uDE00끝\uD83D" to "\uFFFD\uD83D\uDE00끝\uFFFD",
+        )) {
+            clearEntries()
+            assertEquals(hex(text), SaveResult.SAVED, write(text))
+            assertEquals(hex(text), hex(saved), hex(app.entryRows().single().content))
+        }
+    }
+
+    @Test
+    fun `특별한 글자가 든 파일을 복구하고 지웠다가 다시 복구해도 글이 그대로다`() {
+        val texts = listOf("\uFEFF글", "\uFEFF\uFEFF글", "\uFFFE글", "앞\uD83D뒤", "\uFEFF첫 줄\r\n끝\uDE00")
+        val saved = listOf("글", "글", "글", "앞\uFFFD뒤", "첫 줄\n끝\uFFFD")
+        fun contents() = texts.indices.map { hex(row(id(it)).content) }
         putFile(*texts.mapIndexed { i, text -> entry(id(i), text) }.toTypedArray())
-        restore()
-        assertEquals(texts, texts.indices.map { row(id(it)).content })
-        // 고칠 때도 같다.
-        putFile(entry(id(0), "\uFFFE고친 글", updatedAt = 2))
-        restore()
-        assertEquals("\uFFFE고친 글", row(id(0)).content)
+        assertEquals(BackupState.Restored(MergeResult(added = 5)), restore())
+        assertEquals(saved.map(::hex), contents())
+        // 되살리기만 하는 경우.
+        for (i in texts.indices) assertTrue(await { app.store.moveToTrash(id(i)) })
+        assertEquals(BackupState.Restored(MergeResult(revived = 5)), restore())
+        assertEquals(saved.map(::hex), contents())
+        // 백업 여부만 바뀌는 경우.
+        app.database.openHelper.writableDatabase.execSQL("UPDATE entries SET backedUp = 0")
+        assertEquals(BackupState.Restored(MergeResult(unchanged = 5)), restore())
+        assertEquals(saved.map(::hex), contents())
+        assertEquals(listOf(1), app.entryRows().map { it.backedUp }.distinct())
+    }
+
+    @Test
+    fun `전에 그대로 저장된 특별한 글은 되살리거나 백업 여부만 바꿀 때 건드리지 않는다`() {
+        // 맨 앞에 하나를 더 붙이면 SQLite가 그것만 버린다.
+        val texts = listOf("\uFEFF글", "\uFFFE글", "끝이 반쪽\uD83D")
+        texts.forEachIndexed { i, text -> add(id(i), if (i < 2) "\uFEFF$text" else text, trashDaysLeft = 9) }
+        fun contents() = texts.indices.map { hex(row(id(it)).content) }
+        assertEquals(texts.map(::hex), contents())
+        // 표시의 유무는 글의 차이가 아니다.
+        putFile(*texts.mapIndexed { i, text -> entry(id(i), text) }.toTypedArray())
+        assertEquals(BackupState.Restored(MergeResult(revived = 3)), restore())
+        assertEquals(texts.map(::hex), contents())
+        assertEquals(listOf(1, 1, 1), app.entryRows().map { it.backedUp })
+
+        // 휴지통에 있는 채로 같은 글의 임시 글이 남았다가 되살아날 때.
+        texts.indices.forEach { i ->
+            await { app.store.moveToTrash(id(i)) }
+            draft(id(i), texts[i].trimStart('\uFEFF', '\uFFFE'))
+        }
+        await { app.store.saveLeftovers(emptySet()) }
+        assertEquals(texts.map(::hex), contents())
+        assertEquals(listOf(null, null, null), app.entryRows().map { it.trashDaysLeft })
+        assertEquals(listOf(1L, 1L, 1L), app.entryRows().map { it.updatedAt })
+        assertEquals(BackupState.BackedUp(EntryCount(3, 0)), backUp())
+    }
+
+    @Test
+    fun `앱에서 저장할 수 있는 글은 모두 백업하고 그대로 복구할 수 있다`() {
+        val random = Random(20270115)
+        val pieces = listOf(
+            "가", "a", " ", "\n", "\r\n", "\r", "\t", "\"", "\\", "\u0000", "\u0001", "\u001F", "\u007F", "\u0085",
+            "\uD83D", "\uDE00", "\uDBFF", "\uDC00", "\uD83D\uDE00", "\uDBFF\uDFFF", "\uFEFF", "\uFFFE", "\uFFFF", "\uFFFD",
+            "\u200B", "\u200D", "\u200E", "\u202E", "\u2028", "\u2029", "\u2060", "\uFE0F", "\u00AD", "\u3000",
+            "\u0301", "\u0323", "e\u0323\u0301", "\u1112\u1161\u11AB", "\u1161", "\uFB2C", "\u0958", "\uD834\uDD5E", "\uFDD0",
+        )
+        // 한 가지 글자로만 된 글, 섞은 글, 아주 긴 글.
+        val texts = pieces + List(600) { List(random.nextInt(1, 12)) { pieces.random(random) }.joinToString("") } +
+            List(3) { buildString { while (length < MAX_ENTRY_LENGTH - 5) append(pieces.random(random)) } }
+        val expected = mutableMapOf<String, String>()
+        texts.forEachIndexed { i, text ->
+            // 바로 저장하거나, 임시 글로 남았다가 다음에 앱을 켤 때 저장된다.
+            val content = normalizeDiaryText(text)
+            val uid = id(i)
+            val writing = await { app.store.startWriting(uid, LocalDate.of(2027, 1, 15)) {} }!!
+            writing.edit(text)
+            if (i % 2 == 0) {
+                assertEquals(hex(text), if (content.isBlank()) SaveResult.EMPTY else SaveResult.SAVED, await { writing.save() })
+            } else {
+                writing.close()
+                await { app.store.saveLeftovers(emptySet()) }
+            }
+            if (content.isNotBlank()) expected[uid] = content
+        }
+        assertEquals(emptyList<String>(), app.draftTexts())
+        val before = app.entryRows()
+        assertEquals(expected.keys, before.map { it.uid }.toSet())
+        for (row in before) assertEquals(hex(expected.getValue(row.uid).take(50)), expected[row.uid], row.content)
+
+        assertEquals(BackupState.BackedUp(EntryCount(before.size, 0)), backUp())
+        clearEntries()
+        assertEquals(BackupState.Restored(MergeResult(added = before.size)), restore())
+        assertEquals(before.associate { it.uid to it.identity() }, app.entryRows().associate { it.uid to it.identity() })
     }
 
     @Test
@@ -318,7 +420,7 @@ class BackupTest {
             files.reset()
             files.contents[file] = "예전 파일의 내용".repeat(5_000).toByteArray()
             fail()
-            assertEquals(name, BackupState.BackupFailed, backUp())
+            assertEquals(name, FAILED, backUp())
             assertNull(name, app.settings.lastBackupAt())
             assertEquals(name, 0, row(A).backedUp)
             assertTrue("$name: 고른 파일을 지우지 않는다", file in files.contents)
@@ -331,24 +433,115 @@ class BackupTest {
     fun `일기를 읽지 못하거나 비어 있으면 고른 파일을 건드리지 않는다`() {
         val old = "좋은 백업".toByteArray()
         files.contents[file] = old
-        assertEquals(BackupState.BackupFailed, backUp())
+        assertEquals(FAILED, backUp())
         assertArrayEquals(old, files.contents[file])
 
         add(A, "가")
         app.breakReads("entries")
-        assertEquals(BackupState.BackupFailed, backUp())
+        assertEquals(FAILED, backUp())
         app.repairReads("entries")
         assertArrayEquals(old, files.contents[file])
         assertNull(app.settings.lastBackupAt())
     }
 
     @Test
-    fun `복구할 수 없는 일기가 있으면 조용히 성공하지 않고 고른 파일도 건드리지 않는다`() {
-        add(A, "가")
-        add("잘못된 uid", "나")
+    fun `복구할 수 없는 일기가 있으면 어느 날짜인지 알리고 고른 파일을 건드리지 않는다`() {
+        add(A, "가", date = "2027-01-10")
+        add("잘못된 uid", "나", date = "2027-01-12", trashDaysLeft = 3)
+        add(B, "다", date = "2027-01-14")
         files.contents[file] = "좋은 백업".toByteArray()
-        assertEquals(BackupState.BackupFailed, backUp())
+        val trashed = BackupFailure.BadEntry(LocalDate.of(2027, 1, 12), trashed = true)
+        assertEquals(BackupState.BackupFailed(trashed), backUp())
+        await { app.store.restore("잘못된 uid") }
+        assertEquals(BackupState.BackupFailed(trashed.copy(trashed = false)), backUp())
         assertEquals("좋은 백업", String(files.contents.getValue(file)))
+        assertNull(app.settings.lastBackupAt())
+        assertEquals(listOf(0, 0, 0), app.entryRows().map { it.backedUp })
+    }
+
+    @Test
+    fun `한도를 넘는 백업은 고른 파일을 열지 않고 그만두며 한도에 꼭 맞으면 만든다`() {
+        add(A, "가".repeat(1_000))
+        backUp()
+        val size = files.contents.getValue(file).size
+        val limited = { limit: Int ->
+            val scope = CoroutineScope(Dispatchers.Main.immediate)
+            val backup = Backup(app.store, app.settings, files, app.time, scope, maxBytes = limit.toLong())
+            backup.backUp(file)
+            await { backup.state.first { it !is BackupState.Working } }
+        }
+        files.write = { error("열면 안 된다") }
+        val last = app.settings.lastBackupAt()
+        app.clock.advance(Duration.ofDays(1))
+        for (limit in listOf(size - 1, 100)) {
+            assertEquals(BackupState.BackupFailed(BackupFailure.TooLarge), limited(limit))
+        }
+        assertEquals(size, files.contents.getValue(file).size)
+        assertEquals(last, app.settings.lastBackupAt())
+        files.reset()
+        assertEquals(BackupState.BackedUp(EntryCount(1, 0)), limited(size))
+    }
+
+    @Test
+    fun `이미 저장된 빈 일기는 개수와 백업에서 빼고 지우지는 않는다`() {
+        val blanks = listOf("", " \n\t", "\u3000\u00A0\u2028", "\uFEFF\uFEFF", "\uFEFF\uFEFF \n")
+        blanks.forEachIndexed { i, text -> add(id(i), text, trashDaysLeft = if (i % 2 == 1) 9 else null) }
+        // 비어 보여도 글자가 있는 것은 뺄 수 없다.
+        add(A, " \uFEFF")
+        add(B, "\u0000", trashDaysLeft = 3)
+        add(C, "일기")
+        val before = app.entryRows()
+        assertEquals(EntryCount(2, 1), await { app.store.watchCount().first() })
+        assertEquals(BackupState.BackedUp(EntryCount(2, 1)), backUp())
+        assertEquals(before.map { it.identity() }, app.entryRows().map { it.identity() })
+        clearEntries()
+        assertEquals(BackupState.Restored(MergeResult(added = 3)), restore())
+        assertEquals(setOf(" \uFEFF", "\u0000", "일기"), app.entryRows().map { it.content }.toSet())
+    }
+
+    @Test
+    fun `빈 일기만 있으면 백업하지 않고 고른 파일을 건드리지 않는다`() {
+        add(A, "")
+        files.contents[file] = "좋은 백업".toByteArray()
+        assertEquals(EntryCount(0, 0), await { app.store.watchCount().first() })
+        assertEquals(FAILED, backUp())
+        assertEquals("좋은 백업", String(files.contents.getValue(file)))
+    }
+
+    @Test
+    fun `전에 저장된 특별한 글을 고치지 않고 나가면 바뀌지 않고 임시 글도 남지 않는다`() {
+        for ((i, text) in listOf("\uFEFF\uFEFF글", "\uFEFF\uFFFE글", "글\uD83D").withIndex()) {
+            add(id(i), text)
+            val before = row(id(i))
+            val writing = await { app.store.startWriting(id(i), null) {} }!!
+            assertFalse(writing.isChanged)
+            writing.edit(writing.text + "!")
+            writing.edit(writing.text.dropLast(1))
+            writing.saveDraftNow()
+            assertFalse(writing.isChanged)
+            assertEquals(SaveResult.UNCHANGED, await { writing.save() })
+            assertEquals(before, row(id(i)))
+            assertEquals(emptyList<String>(), app.draftTexts())
+        }
+    }
+
+    @Test
+    fun `임시 글도 뒤 글자가 깨지지 않고 이어 쓰면 같은 글이며 그대로면 입력 시각도 그대로다`() {
+        val typed = "\uFEFF앞\uD83D뒤\r\n\u1100\u1161"
+        val writing = app.store.startNew(LocalDate.of(2027, 1, 15)) {}
+        writing.edit(typed)
+        writing.saveDraftNow()
+        await { app.store.inOrder {}.await() }
+        assertEquals(listOf("앞\uFFFD뒤\r\n\u1100\u1161"), app.draftTexts())
+        val typedAt = app.time.now()
+        assertTrue(await { writing.handOver() })
+        app.clock.advance(Duration.ofMinutes(5))
+        val next = await { app.store.startWriting(writing.uid, LocalDate.of(2027, 1, 15)) {} }!!
+        next.edit(typed)
+        assertEquals(SaveResult.SAVED, await { next.save() })
+        assertEquals("앞\uFFFD뒤\n가", row(writing.uid).content)
+        assertEquals(typedAt, row(writing.uid).updatedAt)
+        assertEquals(emptyList<String>(), app.draftTexts())
     }
 
     @Test
@@ -523,7 +716,7 @@ class BackupTest {
         // 비우라는 요청을 무시하는 저장소 앱.
         real.writeText("예전 백업 ".repeat(10_000))
         provider.ignoreTruncate = true
-        assertEquals(BackupState.BackupFailed, backUp())
+        assertEquals(FAILED, backUp())
     }
 
     @Test
@@ -540,9 +733,12 @@ class BackupTest {
         putFile(entry(B, "비밀 일기"))
         app.breakEntryWrites()
         restore()
+        app.repairEntryWrites()
+        add("잘못된 uid", "비밀 일기", date = "2001-02-03")
+        backUp()
         val logs = ShadowLog.getLogsForTag("Diary").map { "${it.msg} ${it.throwable?.stackTraceToString()}" }
-        assertEquals(4, logs.size)
-        for (log in logs) assertFalse(log, "비밀" in log || "secret-name" in log || "storage" in log || A in log || B in log)
+        assertEquals(5, logs.size)
+        for (log in logs) assertFalse(log, "비밀" in log || "secret-name" in log || "storage" in log || "2001" in log || A in log || B in log)
     }
 
     // 많은 일기
@@ -665,6 +861,16 @@ class BackupTest {
     private fun draft(uid: String, text: String) = await {
         app.database.drafts().put(Draft(uid, LocalDate.of(2027, 1, 15), text, app.time.now(), app.time.now()))
     }
+
+    /** 화면과 같은 저장 함수로 새 일기를 쓴다. */
+    private fun write(text: String): SaveResult = await {
+        val writing = app.store.startNew(LocalDate.of(2027, 1, 15)) {}
+        writing.edit(text)
+        writing.save()
+    }
+
+    /** 보이지 않는 글자도 견줄 수 있게 적는다. */
+    private fun hex(text: String) = text.map { "%04x".format(it.code) }.joinToString(" ")
 
     private fun edit(uid: String, change: (Writing) -> Unit) = await {
         val writing = app.store.startWriting(uid, null) {}!!

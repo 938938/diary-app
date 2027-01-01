@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.localdiary.app.R
+import com.localdiary.app.MainThreadRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -17,7 +18,10 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 class DiaryThemeTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val mainThread = MainThreadRule()
+
+    @get:Rule(order = 1)
     val compose = createComposeRule()
 
     private lateinit var colors: ColorScheme

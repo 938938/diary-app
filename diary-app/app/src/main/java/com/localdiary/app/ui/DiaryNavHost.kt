@@ -1,5 +1,6 @@
 package com.localdiary.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -96,11 +97,16 @@ fun DiaryNavHost(notices: Notices) {
                 onClose = { nav.close(here) },
             )
         }
-        composable(Routes.BACKUP) { here -> BackupScreen(snackbar = snackbar, onClose = { nav.close(here) }) }
+        composable(Routes.BACKUP) { here ->
+            BackupScreen(snackbar = snackbar, isOnTop = { nav.isOnTop(here) }, onClose = { nav.close(here) })
+        }
         composable(Routes.WRITE, listOf(uid, newDate)) { here ->
             WriteScreen(snackbar = snackbar, onShowDate = home::select, onClose = { nav.close(here) })
         }
     }
+    // 쓰기 화면으로 넘어가는 순간에는 메인도 쓰기 화면도 뒤로 가기를 맡지 않는다. 그대로 두면 앱이 닫히거나 글이 임시 글로만 남는다.
+    // 쓰기 화면이 나타나면 그 화면이 먼저 받는다. NavHost보다 먼저 받도록 그 뒤에 둔다.
+    BackHandler(enabled = home.input.handing) { }
 }
 
 /** 새 안내가 오면 보이던 안내를 바로 바꾼다. 같은 안내가 여러 번 쌓여 오래 남지 않는다. */
@@ -119,10 +125,12 @@ private fun ShowNotices(notices: Notices, snackbar: SnackbarHostState) {
 
 // 사라지는 중인 화면에서 한 번 더 눌러도 화면이 두 개 열리거나 두 개 닫히지 않게 한다.
 
+private fun NavHostController.isOnTop(here: NavBackStackEntry) = currentBackStackEntry?.id == here.id
+
 private fun NavHostController.goFrom(here: NavBackStackEntry, route: String) {
-    if (currentBackStackEntry?.id == here.id) navigate(route)
+    if (isOnTop(here)) navigate(route)
 }
 
 private fun NavHostController.close(here: NavBackStackEntry) {
-    if (currentBackStackEntry?.id == here.id) popBackStack()
+    if (isOnTop(here)) popBackStack()
 }

@@ -36,7 +36,10 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = TestDiaryApp::class, qualifiers = "w384dp-h800dp")
 abstract class AppTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val mainThread = MainThreadRule()
+
+    @get:Rule(order = 1)
     val compose = createEmptyComposeRule()
 
     protected val app = RuntimeEnvironment.getApplication() as TestDiaryApp
