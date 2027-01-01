@@ -160,7 +160,7 @@ class TrashStoreTest {
     fun `날짜 기록이 깨졌거나 다른 형식이면 줄이지 않고 오늘부터 다시 센다`() {
         add("a", trashDaysLeft = 7)
         val prefs = app.getSharedPreferences(Settings.FILE_NAME, Context.MODE_PRIVATE)
-        for (broken in listOf("", "깨짐", "2026-02-30", "2026-1-5", "0", null)) {
+        for (broken in listOf("+8000000-01-01", "", "깨짐", "2026-02-30", "2026-1-5", "0", null)) {
             val edit = prefs.edit()
             // 글자가 아닌 값이 들어 있으면 읽을 때 예외가 난다.
             if (broken == null) edit.putLong(KEY, 1L) else edit.putString(KEY, broken)

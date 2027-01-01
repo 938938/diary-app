@@ -191,8 +191,8 @@ class DiaryStore(
             if (!settings.recordTrashChecked(today)) return@withContext null
             last ?: today
         } ?: return false
-        // 폰의 날짜가 뒤로 갔으면 음수다.
-        val passed = ChronoUnit.DAYS.between(checked, today).coerceAtMost(MAX_TRASH_STEP.toLong()).toInt()
+        // 폰의 날짜가 뒤로 갔으면 0이다. Int로 바꾸기 전에 양쪽을 막아야 깨진 기록의 아주 먼 날짜가 넘쳐 큰 양수가 되지 않는다.
+        val passed = ChronoUnit.DAYS.between(checked, today).coerceIn(0, MAX_TRASH_STEP.toLong()).toInt()
         if (passed > 0) {
             attempt(Unit) {
                 db.withTransaction {
