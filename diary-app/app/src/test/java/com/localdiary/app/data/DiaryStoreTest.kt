@@ -448,7 +448,7 @@ class DiaryStoreTest {
     }
 
     @Test
-    fun `저장, 취소, 화면 닫기, 넘기기 뒤에는 임시 저장을 다시 시도하지 않는다`() {
+    fun `저장, 취소, 화면 닫기 뒤에는 임시 저장을 다시 시도하지 않는다`() {
         for ((name, end) in mapOf<String, suspend (Writing) -> Unit>(
             "저장" to { assertEquals(SaveResult.SAVED, it.save()) },
             "취소" to { assertTrue(it.discard()) },

@@ -282,6 +282,7 @@ class QuickInputTest : HomeScreenTest() {
     fun `빈칸과 줄바꿈뿐인 글은 어느 길로도 저장되지 않고 하려던 일은 바로 된다`() {
         app.addEntry("2027-01-08", "지난 일기")
         // 저장할 것이 없으므로 저장 공간이 없어도 막히지 않는다.
+        app.breakEntryWrites()
         for ((name, leave) in leaves - "뒤로 가기") inApp { scenario ->
             clickDay("2027년 1월 8일")
             waitForText("지난 일기")
@@ -471,7 +472,7 @@ class QuickInputTest : HomeScreenTest() {
             editor.assertIsFocused()
             waitForText("2027년 1월 8일 (금)")
             waitUntil { !hasQuick() }
-            assertFalse(exists("일기로 저장했어요."))
+            assertFalse(hasSavedNotice())
             assertEquals(0, app.entryRows().count { it.content.startsWith(way) })
             editor.performTextInput(" 이어서")
             when (way) {
@@ -637,7 +638,7 @@ class QuickInputTest : HomeScreenTest() {
         assertFalse(scenario.keyboardRequested())
         assertEquals(emptyList<Any>(), app.entryRows())
         assertEquals(emptyList<String>(), app.draftTexts())
-        assertFalse(exists("일기로 저장했어요."))
+        assertFalse(hasSavedNotice())
 
         quick.performClick()
         click("취소")
@@ -880,9 +881,11 @@ class QuickInputTest : HomeScreenTest() {
         compose.waitForIdle()
         assertFolded("2027년 1월 15일", others = "2027년 1월 8일")
         fun isShown(node: SemanticsNodeInteraction) = runCatching { node.assertIsDisplayed() }.isSuccess
+        quick.performTextInput("1\n2")
         scenario.keyboardHeight(55)
         compose.waitForIdle()
-        assertTrue("한 주와 두 줄이 모두 들어간다", isShown(day("2027년 1월 15일")) && quick.height() > 0)
+        assertTrue("한 주가 들어간다", isShown(day("2027년 1월 15일")))
+        assertTrue("두 줄이 들어간다", quick.height() >= quick.layout().getLineBottom(1))
         assertFolded("2027년 1월 15일", others = "2027년 1월 8일")
         // 한 주의 일부만 들어갈 때와 전혀 들어가지 않을 때. 잘린 달력을 남기지 않는다.
         for (height in listOf(95, 130)) {
@@ -891,7 +894,7 @@ class QuickInputTest : HomeScreenTest() {
             assertFalse("$height: 날짜", isShown(day("2027년 1월 15일")))
             assertFalse("$height: 요일", isShown(compose.onNodeWithText("월")))
         }
-        quick.performTextInput("1\n2\n3\n4")
+        quick.performTextInput("\n3\n4")
         compose.waitForIdle()
         compose.onNodeWithText("1월 15일 (금) · 오늘").assertIsDisplayed()
         val field = quick.assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -1144,6 +1147,8 @@ class QuickInputTest : HomeScreenTest() {
     private fun bar(): Set<String> = BAR.filter { exists(it) }.toSet()
 
     private fun hasBar() = bar().isNotEmpty()
+
+    private fun hasSavedNotice() = compose.onAllNodesWithText("일기로 저장했어요.", substring = true).fetchSemanticsNodes().isNotEmpty()
 
     private fun hasWriteButton() = compose.onAllNodesWithText("일기 쓰기", substring = true).fetchSemanticsNodes().isNotEmpty()
 

@@ -1,5 +1,6 @@
 package com.localdiary.app
 
+import android.os.Looper
 import android.os.Bundle
 import android.os.Parcel
 import androidx.compose.ui.graphics.Color
@@ -26,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.GraphicsMode
@@ -164,7 +166,11 @@ abstract class AppTest {
 
     protected fun waitForText(text: String) = waitUntil { exists(text) }
 
-    protected fun waitUntil(condition: () -> Boolean) = compose.waitUntil(timeoutMillis = 10_000) { condition() }
+    protected fun waitUntil(condition: () -> Boolean) = compose.waitUntil(timeoutMillis = 10_000) {
+        // DB만 보는 조건이면 메인 스레드의 일이 멈춰 있어, 앞의 DB 작업을 기다리던 저장이 시작되지 못한다.
+        shadowOf(Looper.getMainLooper()).idle()
+        condition()
+    }
 
     protected fun exists(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
