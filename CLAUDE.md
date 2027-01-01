@@ -12,3 +12,4 @@
 | 2027-01-01 | Harness v2로 처음 구성 | 전체 | - |
 | 2027-01-01 | SDK 설치 명령을 Android CLI로 교체, 사용 통계 끄기와 라이선스 범위 명시 | android-build | `sdkmanager` 폐기, 통계 기본 수집 확인 |
 | 2027-01-01 | 모노톤·다크모드 규칙과 QA 항목 추가 | diary-app-conventions, diary-app-orchestrator | 사용자 요구 R12, R13 |
+| 2027-01-01 | 공개 GitHub 저장소 사용 규칙과 올리기 전 검사 추가 | diary-app-orchestrator | 사용자가 공개 저장소를 선택 |
