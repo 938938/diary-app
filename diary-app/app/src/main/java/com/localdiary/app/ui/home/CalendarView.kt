@@ -78,7 +78,7 @@ class DaySizes(val circle: Dp) {
     }
 }
 
-/** 요일 줄과 달력. 줄어들면 선택한 날짜의 주만 남는다. [hideIfLow]이면 한 주도 다 보이지 않을 만큼 자리가 모자랄 때 숨는다. */
+/** 요일 줄과 달력. 줄어들면 선택한 날짜의 주만 남는다. [hideIfLow]이면 한 주도 다 보이지 않을 만큼 자리가 모자랄 때 숨는다. [weeks]는 달력의 높이(주의 수)다. */
 @Composable
 fun CalendarView(
     calendar: CalendarState,
@@ -89,6 +89,7 @@ fun CalendarView(
     onSelect: (LocalDate) -> Unit,
     hideIfLow: Boolean,
     modifier: Modifier = Modifier,
+    weeks: () -> Float = calendar::visibleWeeks,
 ) {
     val folded by remember(calendar) { derivedStateOf { calendar.fold == 1f } }
     val content = @Composable {
@@ -133,11 +134,11 @@ fun CalendarView(
         val room = (constraints.maxHeight - top.height).coerceAtLeast(0)
         if (hideIfLow && room < sizes.week.toPx().toInt()) return@Layout layout(constraints.maxWidth, 0) { }
         // 자리가 모자라면 아래쪽을 잘라 낸다. 더 큰 높이를 알리면 가운데로 맞춰져 첫 주가 요일과 겹친다.
-        val height = (calendar.visibleWeeks() * sizes.week.toPx()).roundToInt().coerceAtMost(room)
-        val weeks = pager.measure(constraints.copy(minHeight = height, maxHeight = height))
+        val height = (weeks() * sizes.week.toPx()).roundToInt().coerceAtMost(room)
+        val days = pager.measure(constraints.copy(minHeight = height, maxHeight = height))
         layout(constraints.maxWidth, top.height + height) {
             top.place(0, 0)
-            weeks.place(0, top.height)
+            days.place(0, top.height)
         }
     }
 }

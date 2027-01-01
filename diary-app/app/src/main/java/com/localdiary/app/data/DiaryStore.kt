@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
+import java.time.YearMonth
 import java.util.UUID
 
 enum class SaveResult {
@@ -57,6 +58,10 @@ class DiaryStore(
     /** [from]부터 [to]까지 날짜마다 일기가 몇 개인지. */
     fun watchCounts(from: LocalDate, to: LocalDate): Flow<Map<LocalDate, Int>> =
         entries.watchCounts(from, to).map { days -> days.associate { it.date to it.count } }
+
+    /** [month]와 앞뒤 달의 날짜별 일기 수. 달력을 옆으로 밀 때 옆 달의 점도 바로 보이게 한다. */
+    fun watchCountsAround(month: YearMonth): Flow<Map<LocalDate, Int>> =
+        watchCounts(month.minusMonths(1).atDay(1), month.plusMonths(1).atEndOfMonth())
 
     fun watch(uid: String): Flow<Entry?> = entries.watch(uid)
 

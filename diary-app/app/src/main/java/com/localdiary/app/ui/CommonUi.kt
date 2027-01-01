@@ -142,6 +142,9 @@ fun DiaryTextButton(
     }
 }
 
+/** [DropdownLabel]의 왼쪽 끝과 글자 사이. */
+val DROPDOWN_START = 8.dp
+
 /** 누르면 고르는 것이 나오는 글자. 옆에 작은 아래 화살표를 붙인다. 자리가 모자라면 글자를 줄인다. */
 @Composable
 fun DropdownLabel(
@@ -156,7 +159,7 @@ fun DropdownLabel(
             .clip(MaterialTheme.shapes.small)
             .clickable(onClickLabel = actionLabel, role = Role.Button, onClick = onClick)
             .heightIn(min = 48.dp)
-            .padding(start = 8.dp, end = 4.dp),
+            .padding(start = DROPDOWN_START, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

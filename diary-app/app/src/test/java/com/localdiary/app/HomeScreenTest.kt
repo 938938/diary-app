@@ -1,15 +1,29 @@
 package com.localdiary.app
 
+import android.app.Dialog
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher.Companion.keyIsDefined
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
@@ -23,6 +37,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowDialog
 
 /** 세로로 든 폰의 화면을 위아래로 나눠 썼을 때의 크기. */
 const val HALF_SCREEN = "w384dp-h360dp"
@@ -142,4 +157,55 @@ abstract class HomeScreenTest : AppTest() {
             nextFrame()
         }
     }
+
+    // 달이나 날짜를 고르는 창
+
+    protected fun month(name: String) = compose.onNode(hasContentDescription(name) and keyIsDefined(SemanticsProperties.Selected))
+
+    protected fun chooseYear(year: String) {
+        compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
+            .performScrollToNode(hasText(year))
+        compose.onNode(hasText(year) and keyIsDefined(SemanticsProperties.Selected)).performClick()
+        compose.waitForIdle()
+    }
+
+    protected fun dialog(): Dialog = ShadowDialog.getLatestDialog()
+
+    protected fun tapOutside(dialog: Dialog) {
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(0, 0, action, -50f, -50f, 0)
+            dialog.onTouchEvent(event)
+            event.recycle()
+        }
+    }
+
+    // 날짜 칸에 그려진 것 읽기
+
+    protected class Palette(val fill: Color, val accent: Color, val red: Color)
+
+    protected data class Marks(val filled: Boolean, val ring: String?, val dot: Boolean, val red: Boolean)
+
+    protected fun SemanticsNodeInteraction.marks(
+        palette: Palette = Palette(Color(0xFF1A1A1A), Color(0xFF2A6F73), Color(0xFFB23A3A)),
+    ): Marks {
+        compose.waitForIdle()
+        val pixels = captureToImage().toPixelMap()
+        // 점은 동그라미가 들어가는 정사각형보다 아래에 있다.
+        val circleBottom = pixels.height * 41 / 50
+        val accentRows = pixels.rows { it == palette.accent }
+        val ringTop = accentRows.firstOrNull { it < circleBottom }
+        val filled = (0 until circleBottom).sumOf { y -> (0 until pixels.width).count { pixels[it, y] == palette.fill } }
+        return Marks(
+            filled = filled > pixels.height * pixels.height / 5,
+            ring = ringTop?.let { if (it < pixels.height / 20) "바깥" else "숫자 둘레" },
+            dot = accentRows.any { it >= circleBottom },
+            red = pixels.rows { it == palette.red }.isNotEmpty(),
+        )
+    }
+
+    protected fun PixelMap.rows(match: (Color) -> Boolean) =
+        (0 until height).filter { y -> (0 until width).any { match(this[it, y]) } }
+
+    protected fun PixelMap.columns(match: (Color) -> Boolean) =
+        (0 until width).filter { x -> (0 until height).any { match(this[x, it]) } }
 }

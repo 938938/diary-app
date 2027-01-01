@@ -20,7 +20,6 @@ import com.localdiary.app.ui.Routes
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -67,6 +66,10 @@ class HomeViewModel(
 
     val swipe = DaySwipe(selected.value)
 
+    /** 선택한 날짜를 바꾼 횟수. 화면이 기억해 둔 목록의 자리가 지금 선택한 날짜를 보던 때의 것인지 가린다. */
+    var moves = saved?.getInt(MOVES) ?: 0
+        private set
+
     val input = QuickInput(store, time, notices, viewModelScope, { selected.value }, saved?.getString(INPUT_UID))
 
     /** 열어야 할 화면의 경로. 키보드가 다 내려간 뒤에 화면이 [onOpened]를 부르고 연다. */
@@ -99,13 +102,14 @@ class HomeViewModel(
     val counts: StateFlow<Map<LocalDate, Int>> = combine(snapshotFlow { calendar.month }, visits) { month, _ ->
         month
     }.flatMapLatest { month ->
-        store.watchCounts(month.minusMonths(1).atDay(1), month.plusMonths(1).atEndOfMonth()).catch { }
+        store.watchCountsAround(month).catch { }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     init {
         handle.setSavedStateProvider(SAVED) {
             Bundle().apply {
                 putString(SELECTED, selected.value.toString())
+                putInt(MOVES, moves)
                 putString(MONTH, calendar.month.toString())
                 putBoolean(FOLDED, calendar.fold > 0.5f)
                 putString(LEFT_ON, leftOn?.toString())
@@ -149,6 +153,7 @@ class HomeViewModel(
 
     /** [afterInput]을 거친 뒤에만 부른다. 달력은 그 달을, 아래쪽은 그날의 일기를 보여준다. */
     private fun show(date: LocalDate) {
+        if (date != selected.value) moves++
         _selected.value = date
         calendar.moveTo(YearMonth.from(date))
         swipe.moveTo(date)
@@ -181,16 +186,14 @@ class HomeViewModel(
     /** 화면이 보이는 동안 자정마다 오늘 표시를 옮긴다. 선택한 날짜는 그대로 둔다. */
     suspend fun followToday() {
         visits.value++
-        while (true) {
-            _today.value = time.today()
-            delay(time.untilTomorrow().toMillis() + 1)
-        }
+        time.watchToday().collect { _today.value = it }
     }
 
     companion object {
         private const val NEARBY_DAYS = 2L
         private const val SAVED = "home"
         private const val SELECTED = "selected"
+        private const val MOVES = "moves"
         private const val MONTH = "month"
         private const val FOLDED = "folded"
         private const val LEFT_ON = "left_on"

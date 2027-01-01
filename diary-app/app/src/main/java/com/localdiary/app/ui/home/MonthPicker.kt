@@ -36,7 +36,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.localdiary.app.R
@@ -53,40 +52,54 @@ private val YEARS = (DIARY_DATES.start.year..DIARY_DATES.endInclusive.year).toLi
 /** 손가락으로 누르기 쉬운 가장 작은 크기. */
 private val TOUCH = 48.dp
 
+/** 연도와 달 사이. */
+private val YEAR_GAP = 8.dp
+
 /** 동그라미의 지름은 글자 크기의 이만큼이다. "12월"이 들어간다. */
 private const val CIRCLE_PER_MONTH = 2.7f
 
 /** 연·월 바로 가기(R27). 달을 누르면 바로 [onPick]을 부른다. [viewed]는 달력이 보여주는 달이다. */
 @Composable
 fun MonthPicker(viewed: YearMonth, thisMonth: YearMonth, onPick: (YearMonth) -> Unit, onDismiss: () -> Unit) {
-    var year by rememberSaveable { mutableIntStateOf(viewed.year) }
-    var choosingYear by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        text = {
-            BoxWithConstraints {
-                val sizes = monthSizes(maxWidth / MONTHS_PER_ROW)
-                val rowHeight = sizes.outerRing.coerceAtLeast(TOUCH)
-                // 화면을 나눠 써서 낮으면 안에서 스크롤한다. [닫기]는 늘 보인다.
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    YearRow(year, choosingYear, onChange = { year = it }, onToggle = { choosingYear = !choosingYear })
-                    // 달과 연도 목록을 오갈 때 창의 크기가 바뀌지 않게 한다.
-                    Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(rowHeight * (12 / MONTHS_PER_ROW))) {
-                        if (choosingYear) {
-                            YearList(year) {
-                                year = it
-                                choosingYear = false
-                            }
-                        } else {
-                            MonthGrid(year, viewed, thisMonth, sizes, rowHeight, onPick)
-                        }
-                    }
-                }
-            }
-        },
+        text = { MonthChooser(viewed, thisMonth, onPick) },
         confirmButton = { DiaryTextButton(stringResource(R.string.close), onDismiss) },
         textContentColor = MaterialTheme.colorScheme.onSurface,
     )
+}
+
+/** 연도를 정하고 달을 고르는 창의 내용. 날짜를 고르는 창도 함께 쓴다. 높이가 [minHeight]보다 작으면 줄 사이를 벌려 채운다. */
+@Composable
+fun MonthChooser(
+    viewed: YearMonth,
+    thisMonth: YearMonth,
+    onPick: (YearMonth) -> Unit,
+    modifier: Modifier = Modifier,
+    minHeight: Dp = 0.dp,
+) {
+    var year by rememberSaveable { mutableIntStateOf(viewed.year) }
+    var choosingYear by rememberSaveable { mutableStateOf(false) }
+    BoxWithConstraints(modifier) {
+        val rows = 12 / MONTHS_PER_ROW
+        val sizes = monthSizes(maxWidth / MONTHS_PER_ROW)
+        val rowHeight = maxOf(sizes.outerRing, TOUCH, (minHeight - TOUCH - YEAR_GAP) / rows)
+        // 화면을 나눠 써서 낮으면 안에서 스크롤한다. [닫기]는 늘 보인다.
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            YearRow(year, choosingYear, onChange = { year = it }, onToggle = { choosingYear = !choosingYear })
+            // 달과 연도 목록을 오갈 때 창의 크기가 바뀌지 않게 한다.
+            Box(Modifier.padding(top = YEAR_GAP).fillMaxWidth().height(rowHeight * rows)) {
+                if (choosingYear) {
+                    YearList(year) {
+                        year = it
+                        choosingYear = false
+                    }
+                } else {
+                    MonthGrid(year, viewed, thisMonth, sizes, rowHeight, onPick)
+                }
+            }
+        }
+    }
 }
 
 /** 글자가 커지면 동그라미도 커지되 칸을 넘지 않는다. */

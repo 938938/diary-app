@@ -3,17 +3,18 @@ package com.localdiary.app.ui.editor
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -30,10 +31,14 @@ import com.localdiary.app.R
 import com.localdiary.app.ui.DiaryScreen
 import com.localdiary.app.ui.DiaryTextButton
 import com.localdiary.app.ui.DiaryTopBar
+import com.localdiary.app.ui.DROPDOWN_START
+import com.localdiary.app.ui.DropdownLabel
 import com.localdiary.app.ui.HideKeyboard
 import com.localdiary.app.ui.LoseTextDialog
 import com.localdiary.app.ui.fullDate
 import java.time.LocalDate
+
+private val SIDE = 20.dp
 
 @Composable
 fun WriteScreen(
@@ -44,6 +49,8 @@ fun WriteScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val editor = state.editor
+
+    var choosingDate by rememberSaveable { mutableStateOf(false) }
 
     var left by remember { mutableStateOf(false) }
     fun leave() {
@@ -83,16 +90,31 @@ fun WriteScreen(
         },
     ) { padding ->
         if (editor != null) {
-            Column(Modifier.padding(padding).padding(horizontal = 20.dp)) {
-                Text(
+            Column(Modifier.padding(padding).padding(horizontal = SIDE)) {
+                DropdownLabel(
                     fullDate(editor.date),
-                    modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.titleSmall,
+                    MaterialTheme.typography.titleMedium,
+                    actionLabel = stringResource(R.string.change_date),
+                    onClick = { choosingDate = true },
+                    // 누르는 곳은 글자보다 넓지만 글자는 아래의 글과 왼쪽을 맞춘다.
+                    modifier = Modifier.padding(bottom = 4.dp).offset(x = -DROPDOWN_START),
                 )
                 EditorField(editor, viewModel, enabled = !state.closed)
             }
         }
+    }
+
+    if (choosingDate && editor != null && !state.closed) {
+        DatePicker(
+            selected = editor.date,
+            time = viewModel.time,
+            watchCounts = viewModel::watchCounts,
+            onPick = {
+                choosingDate = false
+                viewModel.changeDate(it)
+            },
+            onDismiss = { choosingDate = false },
+        )
     }
 
     if (state.askDiscard) {

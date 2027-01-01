@@ -1,7 +1,5 @@
 package com.localdiary.app
 
-import android.app.Dialog
-import android.view.MotionEvent
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -17,17 +15,13 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -38,7 +32,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowDialog
 
 /** 달을 넘기는 방법: 화살표 없이 밀기(R26)와 연·월 바로 가기(R27). */
 @RunWith(RobolectricTestRunner::class)
@@ -377,8 +370,6 @@ class MonthPickerTest : HomeScreenTest() {
         waitForText("닫기")
     }
 
-    private fun month(name: String) = compose.onNode(hasContentDescription(name) and keyIsDefined(SemanticsProperties.Selected))
-
     private fun pickedMonth() = SemanticsMatcher("창에서 고른 달") {
         it.config.getOrElse(SemanticsProperties.Selected) { false } &&
             it.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }.any { text -> "일" !in text }
@@ -386,13 +377,6 @@ class MonthPickerTest : HomeScreenTest() {
 
     private fun hasRoleButton() = SemanticsMatcher("버튼") {
         it.config.getOrElseNullable(SemanticsProperties.Role) { null } == Role.Button
-    }
-
-    private fun chooseYear(year: String) {
-        compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
-            .performScrollToNode(hasText(year))
-        compose.onNode(hasText(year) and keyIsDefined(SemanticsProperties.Selected)).performClick()
-        compose.waitForIdle()
     }
 
     /** [month]가 펼쳐져 [first]일부터 [last]일까지 보인다. */
@@ -408,15 +392,5 @@ class MonthPickerTest : HomeScreenTest() {
         compose.onNodeWithText("1월 15일 (금) · 오늘").assertIsDisplayed()
         compose.onNodeWithText("오늘 일기 쓰기").assertIsDisplayed()
         compose.onNodeWithText("오늘").assertIsDisplayed()
-    }
-
-    private fun dialog(): Dialog = ShadowDialog.getLatestDialog()
-
-    private fun tapOutside(dialog: Dialog) {
-        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(0, 0, action, -50f, -50f, 0)
-            dialog.onTouchEvent(event)
-            event.recycle()
-        }
     }
 }

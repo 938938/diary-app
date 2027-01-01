@@ -6,6 +6,7 @@ import com.localdiary.app.await
 import com.localdiary.app.breakDraftWrites
 import com.localdiary.app.breakEntryWrites
 import com.localdiary.app.breakReads
+import com.localdiary.app.draftRows
 import com.localdiary.app.draftTexts
 import com.localdiary.app.entryRows
 import com.localdiary.app.passTime
@@ -262,6 +263,30 @@ class DiaryStoreTest {
             passTime(200)
         }
         assertEquals(listOf("19"), settledDrafts())
+    }
+
+    @Test
+    fun `글을 임시 저장하는 사이에 날짜를 바꿔도 마지막 날짜가 임시 저장된다`() {
+        val writing = start("쓰던 글")
+        writing.saveDraftNow()
+        writing.moveTo(LocalDate.of(2027, 1, 20))
+        await { store.inOrder {}.await() }
+        assertEquals(listOf("2027-01-20" to "쓰던 글"), app.draftRows())
+    }
+
+    @Test
+    fun `저장하거나 취소하거나 닫은 글은 날짜를 바꿔도 임시 글이 생기거나 바뀌지 않는다`() {
+        val ends = listOf<suspend (Writing) -> Unit>({ it.save() }, { it.discard() }, { it.close() })
+        for (end in ends) {
+            val writing = start("끝난 글")
+            await { end(writing) }
+            await { store.inOrder {}.await() }
+            val before = app.draftRows()
+            writing.moveTo(LocalDate.of(2027, 1, 20))
+            await { store.inOrder {}.await() }
+            assertEquals(before, app.draftRows())
+        }
+        assertEquals(listOf("2027-01-15"), app.entryRows().map { it.date })
     }
 
     @Test

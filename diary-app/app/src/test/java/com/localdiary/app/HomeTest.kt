@@ -2,10 +2,8 @@ package com.localdiary.app
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.ScrollWheel
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -1077,34 +1075,4 @@ class HomeTest : HomeScreenTest() {
     }
 
     private fun TouchInjectionScope.dragSlowly(distance: Float) = repeat(20) { moveBy(Offset(0f, distance / 20), 30) }
-
-    // 날짜 칸에 그려진 것 읽기
-
-    private class Palette(val fill: Color, val accent: Color, val red: Color)
-
-    private data class Marks(val filled: Boolean, val ring: String?, val dot: Boolean, val red: Boolean)
-
-    private fun SemanticsNodeInteraction.marks(
-        palette: Palette = Palette(Color(0xFF1A1A1A), Color(0xFF2A6F73), Color(0xFFB23A3A)),
-    ): Marks {
-        compose.waitForIdle()
-        val pixels = captureToImage().toPixelMap()
-        // 점은 동그라미가 들어가는 정사각형보다 아래에 있다.
-        val circleBottom = pixels.height * 41 / 50
-        val accentRows = pixels.rows { it == palette.accent }
-        val ringTop = accentRows.firstOrNull { it < circleBottom }
-        val filled = (0 until circleBottom).sumOf { y -> (0 until pixels.width).count { pixels[it, y] == palette.fill } }
-        return Marks(
-            filled = filled > pixels.height * pixels.height / 5,
-            ring = ringTop?.let { if (it < pixels.height / 20) "바깥" else "숫자 둘레" },
-            dot = accentRows.any { it >= circleBottom },
-            red = pixels.rows { it == palette.red }.isNotEmpty(),
-        )
-    }
-
-    private fun PixelMap.rows(match: (Color) -> Boolean) =
-        (0 until height).filter { y -> (0 until width).any { match(this[it, y]) } }
-
-    private fun PixelMap.columns(match: (Color) -> Boolean) =
-        (0 until width).filter { x -> (0 until height).any { match(this[x, it]) } }
 }

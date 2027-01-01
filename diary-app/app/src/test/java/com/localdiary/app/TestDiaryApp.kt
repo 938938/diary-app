@@ -84,6 +84,11 @@ fun DiaryApp.draftTexts(): List<String> = database.openHelper.readableDatabase
     .query("SELECT content FROM drafts ORDER BY createdAt")
     .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
 
+/** 임시 글의 날짜와 본문. */
+fun DiaryApp.draftRows(): List<Pair<String, String>> = database.openHelper.readableDatabase
+    .query("SELECT date, content FROM drafts ORDER BY createdAt")
+    .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0) to cursor.getString(1)) } }
+
 /** 저장 공간이 부족할 때처럼 일기를 쓰는 명령이 실패하게 한다. [only]를 주면 그 본문만 실패한다. */
 fun DiaryApp.breakEntryWrites(only: String? = null) = breakWrites("entries", only)
 

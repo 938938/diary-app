@@ -12,12 +12,15 @@ import java.time.LocalDate
 class Writing internal constructor(
     private val store: DiaryStore,
     val uid: String,
-    val date: LocalDate,
+    date: LocalDate,
     text: String,
     private val originalDate: LocalDate,
     private val originalText: String,
     private val onDraftFailed: () -> Unit,
 ) {
+    var date = date
+        private set
+
     var text = text
         private set
 
@@ -32,8 +35,11 @@ class Writing internal constructor(
     private var busyTimer: Job? = null
     private var retryTimer: Job? = null
 
+    /** 쓰기 시작할 때의 날짜(있던 일기면 저장된 날짜)에서 옮겼는지. */
+    val isMoved: Boolean get() = date != originalDate
+
     /** 쓰기 시작할 때의 일기(새 일기면 빈 글)와 달라졌는지. */
-    val isChanged: Boolean get() = date != originalDate || normalizeDiaryText(text) != originalText
+    val isChanged: Boolean get() = isMoved || normalizeDiaryText(text) != originalText
 
     /** 글이 바뀔 때마다 부른다. 입력이 멈추면, 계속 입력 중이면 일정한 간격으로 임시 저장한다. */
     fun edit(newText: String) {
@@ -41,6 +47,14 @@ class Writing internal constructor(
         text = newText
         draftIsOld = true
         scheduleDraft()
+    }
+
+    /** 일기의 날짜를 바꾼다(R17). 글자처럼 이어서 바뀌는 것이 아니므로 기다리지 않고 글과 함께 임시 저장한다. */
+    fun moveTo(newDate: LocalDate) {
+        if (end != null || newDate == date) return
+        date = newDate
+        draftIsOld = true
+        saveDraftNow()
     }
 
     /** 예약된 임시 저장도 여기를 거친다. */
@@ -100,10 +114,11 @@ class Writing internal constructor(
 
     private suspend fun writeDraft() {
         if (end != null || !draftIsOld) return
+        val writtenDate = date
         val written = text
-        if (store.putDraft(uid, date, written)) {
+        if (store.putDraft(uid, writtenDate, written)) {
             failureTold = false
-            if (written == text) draftIsOld = false
+            if (writtenDate == date && written == text) draftIsOld = false
         } else {
             scheduleRetry()
             if (!failureTold) {

@@ -1,5 +1,8 @@
 package com.localdiary.app.data
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import java.time.Clock
 import java.time.Duration
 import java.time.LocalDate
@@ -22,4 +25,12 @@ class DiaryTime(
 
     fun untilTomorrow(): Duration =
         Duration.between(clock.instant(), today().plusDays(1).atStartOfDay(zone()).toInstant())
+
+    /** 오늘 날짜를 바로 알리고, 지켜보는 동안 자정마다 다시 알린다. */
+    fun watchToday(): Flow<LocalDate> = flow {
+        while (true) {
+            emit(today())
+            delay(untilTomorrow().toMillis() + 1)
+        }
+    }
 }
