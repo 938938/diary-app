@@ -4,7 +4,9 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -124,8 +126,10 @@ class Backup(
     /** 묻는 창에서 합치기로 했다. */
     fun restore() {
         val checked = _state.value as? BackupState.Confirm ?: return
+        // 누른 순간에 차례를 잡는다. 그 전에 다른 화면으로 가서 연 일기는 합치기 전의 글이라, 저장하면 복구한 더 최신 글을 덮어쓴다.
+        val merging = scope.async(start = CoroutineStart.UNDISPATCHED) { store.merge(checked.entries) }
         work(restoring = true, onFailure = { BackupState.RestoreFailed(RestoreFailure.NotSaved) }) {
-            val result = store.merge(checked.entries)
+            val result = merging.await()
             when {
                 result != null -> BackupState.Restored(result)
                 store.isDamaged -> BackupState.RestoreFailed(RestoreFailure.DiaryDamaged)

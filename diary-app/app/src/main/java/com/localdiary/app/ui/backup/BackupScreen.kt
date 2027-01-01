@@ -69,6 +69,7 @@ import java.time.ZonedDateTime
 fun BackupScreen(
     snackbar: SnackbarHostState,
     isOnTop: () -> Boolean,
+    isLeaving: () -> Boolean,
     onClose: () -> Unit,
     viewModel: BackupViewModel = viewModel(factory = BackupViewModel.Factory),
 ) {
@@ -135,7 +136,8 @@ fun BackupScreen(
         }
     }
 
-    (state as? BackupState.Confirm)?.let { AskToMerge(it, viewModel) }
+    // 위젯을 눌러 나가면 답하지 않은 것이므로 돌아왔을 때 다시 묻는다.
+    (state as? BackupState.Confirm)?.takeUnless { isLeaving() }?.let { AskToMerge(it, viewModel) }
 }
 
 private fun now(viewModel: BackupViewModel): ZonedDateTime =

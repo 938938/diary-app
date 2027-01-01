@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -101,6 +102,7 @@ private val BUTTON_MARGIN = 16.dp
 fun HomeScreen(
     viewModel: HomeViewModel,
     snackbar: SnackbarHostState,
+    isLeaving: () -> Boolean,
     onOpen: (route: String) -> Unit,
 ) {
     val calendar = viewModel.calendar
@@ -122,7 +124,7 @@ fun HomeScreen(
     OpenWhenReady(viewModel, onOpen)
     InputEffects(input, onBack = viewModel::saveInput)
 
-    if (fileMoved) {
+    if (fileMoved && !isLeaving() && viewModel.opening == null) {
         FileMovedDialog(
             onRead = viewModel::onFileMovedRead,
             onBackup = {
@@ -140,6 +142,7 @@ fun HomeScreen(
                 calendar,
                 selected,
                 today,
+                isLeaving,
                 onToday = viewModel::selectToday,
                 onSearch = { viewModel.open(Routes.SEARCH) },
                 onTrash = { viewModel.open(Routes.TRASH) },
@@ -250,6 +253,7 @@ private fun MonthBar(
     calendar: CalendarState,
     selected: LocalDate,
     today: LocalDate,
+    isLeaving: () -> Boolean,
     onToday: () -> Unit,
     onSearch: () -> Unit,
     onTrash: () -> Unit,
@@ -258,13 +262,20 @@ private fun MonthBar(
     val month = calendar.month
     val thisMonth = YearMonth.from(today)
     var choosing by rememberSaveable { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    if (isLeaving()) {
+        SideEffect {
+            choosing = false
+            menuOpen = false
+        }
+    }
     TopBarRow {
         Row(Modifier.weight(1f).padding(start = SIDE - 16.dp), verticalAlignment = Alignment.CenterVertically) {
             MonthTitle(calendar, month, onClick = { choosing = true }, Modifier.weight(1f, fill = false))
             if (selected != today || month != thisMonth) DiaryTextButton(stringResource(R.string.today), onToday)
         }
         DiaryIconButton(R.drawable.ic_search, stringResource(R.string.search), onSearch)
-        MoreMenu(onTrash, onBackup)
+        MoreMenu(menuOpen, { menuOpen = it }, onTrash, onBackup)
     }
     if (choosing) {
         MonthPicker(
@@ -281,13 +292,12 @@ private fun MonthBar(
 
 /** 가끔 쓰는 것을 모아 둔 메뉴(D14). 그림자를 쓰지 않으므로 얇은 선으로 바탕과 구분한다. */
 @Composable
-private fun MoreMenu(onTrash: () -> Unit, onBackup: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
+private fun MoreMenu(open: Boolean, onOpen: (Boolean) -> Unit, onTrash: () -> Unit, onBackup: () -> Unit) {
     Box {
-        DiaryIconButton(R.drawable.ic_more, stringResource(R.string.more), onClick = { open = true })
+        DiaryIconButton(R.drawable.ic_more, stringResource(R.string.more), onClick = { onOpen(true) })
         DropdownMenu(
             expanded = open,
-            onDismissRequest = { open = false },
+            onDismissRequest = { onOpen(false) },
             shadowElevation = 0.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
@@ -295,7 +305,7 @@ private fun MoreMenu(onTrash: () -> Unit, onBackup: () -> Unit) {
                 DropdownMenuItem(
                     text = { Text(stringResource(name), style = MaterialTheme.typography.bodyLarge) },
                     onClick = {
-                        open = false
+                        onOpen(false)
                         onClick()
                     },
                 )

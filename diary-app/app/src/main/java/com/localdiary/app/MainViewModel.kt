@@ -1,5 +1,8 @@
 package com.localdiary.app
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -23,6 +26,22 @@ class MainViewModel(
     val ready: StateFlow<Boolean> = _ready.asStateFlow()
 
     private var started = false
+
+    /**
+     * 위젯을 눌렀고 아직 오늘의 새 일기를 열지 않았다. 잇달아 여러 번 눌러도 한 번 여는 것과 같다.
+     * 누를 때마다 다른 것이어야 한다. 같다고 보면 앞의 누름이 끝나자마자 누른 것을 화면이 모르고 지나친다.
+     */
+    var writeTodayAsk by mutableStateOf<Any?>(null)
+        private set
+
+    fun askToWriteToday() {
+        writeTodayAsk = Any()
+    }
+
+    /** 오늘의 새 일기를 열었거나, 쓰던 글을 저장하지 못해 그 화면에 머문다. */
+    fun onWriteTodayAnswered() {
+        writeTodayAsk = null
+    }
 
     /** [restoredUids]는 시스템이 되살린 쓰기 화면이 맡은 글이다. 그 화면에서 이어 쓰므로 저장하지 않는다. */
     fun start(restoredUids: Set<String>) {

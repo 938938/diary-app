@@ -751,6 +751,19 @@ class DamagedFileTest {
     }
 
     @Test
+    fun `완전히 삭제해도 일기가 남아 있거나 쓰고 있는 글이면 보관한 글을 지우지 않는다`() {
+        run {
+            val alive = write("산 일기")
+            check(guard.rescue(Draft(alive, day, "산 일기의 보관한 글", 1, 1)))
+            await { store.deleteForever(alive) }
+            val writing = store.startNew(day) {}
+            check(guard.rescue(Draft(writing.uid, day, "쓰는 중인 보관한 글", 2, 2)))
+            await { store.deleteForever(writing.uid) }
+            assertEquals(listOf("산 일기의 보관한 글", "쓰는 중인 보관한 글"), guard.rescued().map { it.content })
+        }
+    }
+
+    @Test
     fun `글 하나라도 보관하지 못했으면 다른 글을 보관해도 모두 보관했다고 하지 않는다`() {
         val guard = DamageGuard(app, app.time)
         val (first, second) = listOf("a", "b").map { Draft(it, day, it, 1, 1) }

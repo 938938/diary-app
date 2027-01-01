@@ -36,6 +36,7 @@ import java.time.ZoneId
 @Composable
 fun ReadScreen(
     snackbar: SnackbarHostState,
+    isLeaving: () -> Boolean,
     onEdit: (uid: String) -> Unit,
     onClose: () -> Unit,
     viewModel: ReadViewModel = viewModel(factory = ReadViewModel.Factory),
@@ -65,7 +66,7 @@ fun ReadScreen(
         if (entry != null) EntryText(entry, viewModel::zone, Modifier.padding(padding))
     }
 
-    if (asking && entry != null) {
+    if (asking && entry != null && !isLeaving()) {
         LoseTextDialog(
             question = stringResource(if (inTrash) R.string.delete_forever_question else R.string.delete_question),
             keep = stringResource(R.string.delete_keep),

@@ -167,6 +167,22 @@ class HomeViewModel(
     /** 메인 위에 다른 화면을 연다. 이미 열고 있는 화면이 있으면 그것을 연다. 쓰기 화면으로 넘긴 글이 묻히지 않게 한다. */
     fun open(route: String) = launchNow { afterInput { if (opening == null) opening = Opening(route) } }
 
+    /**
+     * 위젯을 눌렀다. 입력칸의 글을 저장하고 오늘을 선택한 뒤 오늘의 새 일기를 연다. 저장하지 못하면 메인에 머문다.
+     * 쓰기 화면으로 넘기는 글이 있으면 그 화면이 먼저 열려 글을 맡아야 하므로 [onAnswered]를 부르지 않고 그대로 둔다.
+     */
+    fun writeToday(onAnswered: () -> Unit) = launchNow {
+        val done = afterInput {
+            if (opening == null || !input.handing) {
+                _today.value = time.today()
+                show(today.value)
+                opening = Opening(Routes.writeNew(today.value))
+                onAnswered()
+            }
+        }
+        if (!done) onAnswered()
+    }
+
     /** `[저장]`, 그리고 입력칸에 글이 있을 때의 뒤로 가기. 같은 날짜에 머문다. */
     fun saveInput() = launchNow { afterInput { } }
 

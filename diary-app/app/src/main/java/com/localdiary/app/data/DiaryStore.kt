@@ -203,13 +203,13 @@ class DiaryStore(
     /** 휴지통의 일기를 완전히 지운다. 휴지통에 없는 일기는 건드리지 않는다. 실패하면 `false`다. */
     suspend fun deleteForever(uid: String): Boolean = inOrder {
         change(false) {
-            db.withTransaction {
+            val gone = db.withTransaction {
                 entries.deleteForever(uid)
                 // 임시 글이 남으면 다음에 앱을 켤 때 지운 일기가 되살아난다.
-                if (uid !in openUids && entries.find(uid) == null) drafts.delete(uid)
+                (uid !in openUids && entries.find(uid) == null).also { if (it) drafts.delete(uid) }
             }
             // 이미 가져온 글의 기록이 남았을 때도 마찬가지다. 보통은 기록이 없어 아무것도 하지 않는다.
-            withContext(Dispatchers.IO) { damage.forget(uid) }
+            if (gone) withContext(Dispatchers.IO) { damage.forget(uid) }
             true
         }
     }.await()

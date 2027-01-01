@@ -158,6 +158,24 @@ class WriteViewModel(
         if (writing == null) leaveWhenLoaded() else saveLoaded()
     }
 
+    /**
+     * 위젯을 눌렀다. 글을 저장하고 닫아 오늘의 새 일기로 이어 가야 하면 `true`다.
+     * 오늘의 새 일기를 쓰던 중이면 이미 위젯이 열려는 화면이므로 그대로 둔다. 저장하지 못했을 때도 머문다.
+     */
+    suspend fun makeWayForToday(): Boolean {
+        keepWriting()
+        // 글을 읽어야 날짜를 안다. 쓰다가 날짜를 옮긴 글일 수 있다.
+        if (newDate == time.today() && !leaving) {
+            val closed = _state.first { it.editor != null || it.closed }.closed
+            // 기다리는 사이에 나가기를 눌렀다. 나중에 누른 것을 따른다.
+            if (closed) return false
+        }
+        val state = _state.value
+        val isTodaysNew = newDate != null && state.editor?.date == time.today()
+        if (!isTodaysNew || state.busy) saveAndClose()
+        return _state.first { it.closed || it.editor != null && !it.busy }.closed
+    }
+
     /** 읽기가 끝나면 [load]가 이어서 저장한다. 너무 오래 걸리면 화면을 먼저 닫아 갇히지 않게 한다. */
     private fun leaveWhenLoaded() {
         if (leaving || _state.value.closed) return

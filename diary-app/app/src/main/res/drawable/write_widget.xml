@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 위젯과 위젯 고르는 화면의 미리보기. 둥근 바탕에 연필. 색은 휴대폰의 밝은·어두운 설정을 따른다. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="56dp"
+    android:height="56dp"
+    android:viewportWidth="56"
+    android:viewportHeight="56">
+    <path
+        android:fillColor="@color/container"
+        android:pathData="M16,0H40A16,16 0 0 1 56,16V40A16,16 0 0 1 40,56H16A16,16 0 0 1 0,40V16A16,16 0 0 1 16,0Z" />
+    <path
+        android:pathData="M17,39L18.5,32L33.5,17A3.89,3.89 0 0 1 39,22.5L24,37.5ZM30,20.5L35.5,26"
+        android:strokeWidth="2.5"
+        android:strokeColor="@color/text"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

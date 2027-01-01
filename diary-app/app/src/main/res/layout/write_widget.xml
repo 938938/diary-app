@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 그림 바깥을 포함해 한 칸 전체가 눌린다. centerInside는 칸이 그림보다 작을 때만 비율대로 줄이고, 늘리지는 않는다. -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/write_widget"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:contentDescription="@string/write_today"
+    android:scaleType="centerInside"
+    android:src="@drawable/write_widget" />

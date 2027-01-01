@@ -43,6 +43,9 @@ import java.time.LocalDate
 @Composable
 fun WriteScreen(
     snackbar: SnackbarHostState,
+    /** 위젯을 눌렀다. 쓰던 글을 저장하고 닫거나 [onStay]를 부른다. */
+    todayAsk: () -> Any?,
+    onStay: () -> Unit,
     onShowDate: (LocalDate) -> Unit,
     onClose: () -> Unit,
     viewModel: WriteViewModel = viewModel(factory = WriteViewModel.Factory),
@@ -60,6 +63,14 @@ fun WriteScreen(
         state.showDate?.let(onShowDate)
         viewModel.onLeave()
         onClose()
+    }
+
+    val ask = todayAsk()
+    if (ask != null) {
+        LaunchedEffect(viewModel, ask) {
+            choosingDate = false
+            if (!viewModel.makeWayForToday()) onStay()
+        }
     }
 
     BackHandler(onBack = viewModel::saveAndClose)

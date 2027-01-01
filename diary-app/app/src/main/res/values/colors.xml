@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Compose 테마를 쓸 수 없는 시작 화면용 색. ui/theme/Theme.kt와 같은 값인지 테스트가 비교한다. -->
+<!-- Compose 테마를 쓸 수 없는 시작 화면과 위젯의 색. ui/theme/Theme.kt와 같은 값인지 테스트가 비교한다. -->
 <resources>
     <color name="background">#FFFFFF</color>
+    <color name="container">#F5F5F5</color>
+    <color name="text">#1A1A1A</color>
 </resources>
