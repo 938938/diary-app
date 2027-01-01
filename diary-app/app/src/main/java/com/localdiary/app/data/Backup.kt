@@ -47,6 +47,9 @@ sealed interface BackupFailure {
     /** 이 날짜의 일기를 되돌릴 수 있게 적지 못했다. 그 일기를 고치기 전에는 다시 해도 안 된다. */
     data class BadEntry(val date: LocalDate, val trashed: Boolean) : BackupFailure
 
+    /** 일기 파일이 손상되어 일기를 읽지 못했다. 고른 파일은 건드리지 않았다. */
+    data object DiaryDamaged : BackupFailure
+
     /** 파일 하나의 한도를 넘었다. */
     data object TooLarge : BackupFailure
 }
@@ -93,7 +96,7 @@ class Backup(
                 when (e) {
                     is BackupBlocked -> e.reason
                     is OutOfMemoryError -> BackupFailure.TooLarge
-                    else -> BackupFailure.Unknown
+                    else -> if (e.isDamage()) BackupFailure.DiaryDamaged else BackupFailure.Unknown
                 },
             )
         },

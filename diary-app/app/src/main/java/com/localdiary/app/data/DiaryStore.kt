@@ -208,6 +208,8 @@ class DiaryStore(
                 // 임시 글이 남으면 다음에 앱을 켤 때 지운 일기가 되살아난다.
                 if (uid !in openUids && entries.find(uid) == null) drafts.delete(uid)
             }
+            // 이미 가져온 글의 기록이 남았을 때도 마찬가지다. 보통은 기록이 없어 아무것도 하지 않는다.
+            withContext(Dispatchers.IO) { damage.forget(uid) }
             true
         }
     }.await()
@@ -322,24 +324,26 @@ class DiaryStore(
 
     /**
      * 손상된 DB 대신 따로 보관한다. 시각을 DB에 있는 일기와 다른 임시 글보다 뒤로 두어, 파일이 멀쩡했던 것으로 밝혀졌을 때 [takeRescued]가
-     * 더 새로운 글인지 시각만으로 가릴 수 있게 한다.
+     * 더 새로운 글인지 시각만으로 가릴 수 있게 한다. 처음 쓴 시각은 원래 일기의 것을 지킨다. 새 파일에는 원래 일기가 없다.
      */
     private suspend fun rescue(uid: String, date: LocalDate, text: String): Boolean {
         val draft = nextDraft(uid, date, text)
+        val saved = attempt(null) { entries.find(uid) }
         val older = listOfNotNull(
-            attempt(null) { entries.find(uid) }?.updatedAt,
+            saved?.updatedAt,
             attempt(null) { drafts.find(uid) }?.takeIf { it.date != draft.date || it.content != draft.content }?.updatedAt,
         )
         val updatedAt = older.fold(draft.updatedAt) { latest, old -> maxOf(latest, old + 1) }
-        return withContext(Dispatchers.IO) { damage.rescue(draft.copy(updatedAt = updatedAt)) }
+        return withContext(Dispatchers.IO) { damage.rescue(draft.copy(createdAt = saved?.createdAt ?: draft.createdAt, updatedAt = updatedAt)) }
     }
 
     /**
      * 지난번에 보관한 글을 임시 글로 가져온다. 하나라도 가져오지 못하면 `false`이고 다음에 켤 때 다시 가져온다. 보관한 글이 없으면 아무것도 하지 않는다.
+     * 연 파일이 손상되지 않았다고 확인하지 못했으면 가져오지 않고 그대로 둔다.
      * 이미 가져온 글이거나 그 뒤에 고친 일기가 있으면 건드리지 않는다. 그래서 보관한 기록을 지우지 못해도 새 글을 덮어쓰지 않는다.
      */
     private suspend fun takeRescued(): Boolean = withContext(Dispatchers.IO) { damage.rescued() }.map { rescued ->
-        change(false) {
+        damage.canTakeRescued && change(false) {
             db.withTransaction {
                 val newest = maxOf(
                     entries.find(rescued.uid)?.updatedAt ?: Long.MIN_VALUE,

@@ -229,6 +229,7 @@ private fun RestoreStatus(state: BackupState) {
 @Composable
 private fun failureText(reason: BackupFailure): String = when (reason) {
     BackupFailure.Unknown -> stringResource(R.string.backup_failed)
+    BackupFailure.DiaryDamaged -> stringResource(R.string.damage_found)
     BackupFailure.TooLarge -> stringResource(R.string.backup_too_large)
     is BackupFailure.BadEntry -> stringResource(
         if (reason.trashed) R.string.backup_bad_entry_in_trash else R.string.backup_bad_entry,

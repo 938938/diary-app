@@ -20,6 +20,7 @@ import java.nio.file.Files
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentHashMap
 
 /** 본체를 맨 뒤에 둔다. 본체가 옮겨졌으면 나머지도 옮겨진 것이다. */
 private val PARTS = listOf("-wal", "-shm", "-journal", "")
@@ -34,7 +35,12 @@ private val PARTS = listOf("-wal", "-shm", "-journal", "")
  * 옮기기 전에 SQLite의 검사로 손상을 한 번 더 확인한다. 확인하지 못하면 옮기지 않는다.
  * 기록은 일기 DB와 따로 둔다. 파일을 읽고 쓰므로 [found], [moved], [textsSafe]를 뺀 나머지는 메인 스레드에서 부르지 않는다.
  */
-class DamageGuard(context: Context, private val time: DiaryTime) {
+class DamageGuard(
+    context: Context,
+    private val time: DiaryTime,
+    /** 테스트는 검사를 끝내지 못하는 경우를 흉내 낸다. */
+    private val inspect: (File) -> Boolean? = ::inspectDiaryFile,
+) {
     private val main: File = context.getDatabasePath(DiaryDatabase.FILE_NAME)
     private val prefs by lazy { context.getSharedPreferences(RECORD_NAME, Context.MODE_PRIVATE) }
 
@@ -48,38 +54,44 @@ class DamageGuard(context: Context, private val time: DiaryTime) {
     /** 손상된 파일을 옮겼고 사용자가 아직 안내를 확인하지 않았다. 앱을 껐다 켜도 남는다. */
     val moved: StateFlow<Boolean> = _moved.asStateFlow()
 
+    /** 따로 보관하지 못한 글. */
+    private val unsafe: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     /** 따로 보관하려던 글을 모두 보관했는지. */
+    val textsSafe: Boolean get() = unsafe.isEmpty()
+
+    /**
+     * 연 파일에 보관한 글을 넣어도 되는지. 보관한 글이 있으면 [prepare]가 파일을 검사하고, 검사를 끝내지 못했으면 `false`다.
+     * 손상된 파일에 넣고 보관한 것을 없애면, 다음에 켤 때 글이 그 파일과 함께 치워진다.
+     */
     @Volatile
-    var textsSafe = true
+    var canTakeRescued = false
         private set
 
     // 아래 세 개는 DB를 처음 열 때 차례를 잡고 부른다.
 
     /** DB를 열기 전에 부른다. 하다 만 이동을 마치고, 지난번에 손상이 드러난 파일이면 확인해서 옮긴다. 못 하면 오류를 던진다. */
     fun prepare() {
+        var checked = true
+        canTakeRescued = false
         prefs.getString(MOVING_TO, null)?.let(::finishMove)
         if (isMainLost()) {
             // 이대로 열면 SQLite가 남은 -wal을 지운다. 읽어 보지도 않는다.
             move(emptyList())
-        } else if (prefs.getBoolean(SUSPECTED, false) || isHeaderBroken()) {
+        } else if (main.exists() && (prefs.getBoolean(SUSPECTED, false) || hasRescued() || isHeaderBroken())) {
+            // 보관한 글이 있으면 손상이 드러났던 것이다. 표시를 남기지 못했을 수 있어 글만 보고도 검사한다.
             when (isDamaged()) {
                 true -> moveAway()
                 false -> record(SUSPECTED to null)
-                null -> Unit
+                null -> checked = false
             }
         }
+        canTakeRescued = checked
         _moved.value = prefs.getBoolean(UNREAD, false)
     }
 
-    /** SQLite가 파일 전체를 검사한다. 파일을 읽지 못하는 등 손상인지 알 수 없으면 `null`이다. */
-    fun isDamaged(): Boolean? = try {
-        readOnly { db -> db.rawQuery("PRAGMA integrity_check(1)", null).use { !it.moveToFirst() || it.getString(0) != "ok" } }
-    } catch (e: SQLiteDatabaseCorruptException) {
-        true
-    } catch (e: SQLiteException) {
-        Log.e(TAG, "일기 파일을 검사하지 못함", e)
-        null
-    }
+    /** 손상인지 알 수 없으면 `null`이다. */
+    fun isDamaged(): Boolean? = inspect(main)
 
     /** 일기로 저장하지 못한 임시 글을 읽을 수 있으면 먼저 보관하고 파일을 옮긴다. */
     fun moveAway() = move(readDrafts())
@@ -99,6 +111,8 @@ class DamageGuard(context: Context, private val time: DiaryTime) {
 
     // 따로 보관한 글
 
+    private fun hasRescued() = prefs.all.keys.any { it.startsWith(DRAFT) }
+
     fun rescued(): List<Draft> = prefs.all.keys.filter { it.startsWith(DRAFT) }
         .mapNotNull { rescued(it.removePrefix(DRAFT)) }
         .sortedBy { it.createdAt }
@@ -114,9 +128,11 @@ class DamageGuard(context: Context, private val time: DiaryTime) {
         }
     }
 
-    fun rescue(draft: Draft): Boolean = record(DRAFT + draft.uid to draft.toJson()).also { textsSafe = it }
+    fun rescue(draft: Draft): Boolean =
+        record(DRAFT + draft.uid to draft.toJson()).also { if (it) unsafe -= draft.uid else unsafe += draft.uid }
 
-    fun forget(uid: String): Boolean = DRAFT + uid !in prefs || record(DRAFT + uid to null)
+    fun forget(uid: String): Boolean =
+        (DRAFT + uid !in prefs || record(DRAFT + uid to null)).also { if (it) unsafe -= uid }
 
     // 옮기기
 
@@ -155,10 +171,13 @@ class DamageGuard(context: Context, private val time: DiaryTime) {
                 if (from.exists()) Files.move(from.toPath(), File(kept.path + part).toPath())
             }
             syncFolder()
+            Log.w(TAG, "손상된 일기 파일을 옮김")
+            // 기록하지 못해도 다음에 켤 때 위에서 이미 끝난 이동인 것을 안다.
+            record(MOVING_TO to null, SUSPECTED to null)
+        } else {
+            // 손상 표시가 있으면 새 파일의 것일 수 있다. 지우지 않고 검사하게 둔다.
+            record(MOVING_TO to null)
         }
-        // 기록하지 못해도 위에서 이미 끝난 이동인 것을 안다.
-        record(MOVING_TO to null, SUSPECTED to null)
-        Log.w(TAG, "손상된 일기 파일을 옮김")
     }
 
     /** 먼저 보관한 파일과 겹치지 않는 이름. */
@@ -185,10 +204,12 @@ class DamageGuard(context: Context, private val time: DiaryTime) {
     private fun readDrafts(): List<Draft> {
         val drafts = mutableListOf<Draft>()
         try {
-            readOnly { db ->
+            readOnly(main) { db ->
                 db.rawQuery("SELECT uid, date, content, createdAt, updatedAt FROM drafts", null).use {
                     while (it.moveToNext()) {
-                        drafts += Draft(it.getString(0), LocalDate.parse(it.getString(1)), it.getString(2), it.getLong(3), it.getLong(4))
+                        val uid = it.getString(0)
+                        val createdAt = entryCreatedAt(db, uid) ?: it.getLong(3)
+                        drafts += Draft(uid, LocalDate.parse(it.getString(1)), it.getString(2), createdAt, it.getLong(4))
                     }
                 }
             }
@@ -199,9 +220,12 @@ class DamageGuard(context: Context, private val time: DiaryTime) {
         return drafts
     }
 
-    /** 읽기 전용으로 열어 본체와 `-wal`의 내용이 바뀌지 않게 한다. 기본 손상 처리는 파일을 지우므로 꼭 바꿔 넣는다. */
-    private fun <T> readOnly(block: (SQLiteDatabase) -> T): T =
-        SQLiteDatabase.openDatabase(main.path, null, SQLiteDatabase.OPEN_READONLY) { }.use(block)
+    /** 고치던 일기를 처음 쓴 시각. 새 파일에는 그 일기가 없으므로 글과 함께 가져간다. 새 일기이거나 읽지 못하면 `null`이다. */
+    private fun entryCreatedAt(db: SQLiteDatabase, uid: String): Long? = try {
+        db.rawQuery("SELECT createdAt FROM entries WHERE uid = ?", arrayOf(uid)).use { if (it.moveToFirst()) it.getLong(0) else null }
+    } catch (e: SQLiteException) {
+        null
+    }
 
     /** 한꺼번에 기록하고 파일에 다 쓸 때까지 기다린다. `null`은 기록을 없앤다. 실패하면 메모리의 값도 되돌려 파일과 어긋나지 않게 한다. */
     @Synchronized
@@ -248,6 +272,20 @@ class DamageGuard(context: Context, private val time: DiaryTime) {
         }
     }
 }
+
+/** SQLite가 파일 전체를 검사한다. 파일을 읽지 못하는 등 손상인지 알 수 없으면 `null`이다. */
+private fun inspectDiaryFile(file: File): Boolean? = try {
+    readOnly(file) { db -> db.rawQuery("PRAGMA integrity_check(1)", null).use { !it.moveToFirst() || it.getString(0) != "ok" } }
+} catch (e: SQLiteDatabaseCorruptException) {
+    true
+} catch (e: SQLiteException) {
+    Log.e("Diary", "일기 파일을 검사하지 못함", e)
+    null
+}
+
+/** 읽기 전용으로 열어 본체와 `-wal`의 내용이 바뀌지 않게 한다. 기본 손상 처리는 파일을 지우므로 꼭 바꿔 넣는다. */
+private fun <T> readOnly(file: File, block: (SQLiteDatabase) -> T): T =
+    SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY) { }.use(block)
 
 /** 저장 공간 부족, 잠김, 입출력 오류, 권한, 높은 DB 버전, 마이그레이션 실패는 여기에 들지 않는다. */
 fun Throwable.isDamage(): Boolean = generateSequence(this) { it.cause }.take(20).any { it is SQLiteDatabaseCorruptException }

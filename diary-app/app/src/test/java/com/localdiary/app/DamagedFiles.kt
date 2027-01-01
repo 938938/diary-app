@@ -14,9 +14,8 @@ import kotlinx.coroutines.cancel
 import java.io.File
 
 /** 앱이 한 번 켜져 있는 동안. 새로 만들면 앱을 껐다 켠 것과 같다. */
-class AppRun(context: Context, time: DiaryTime) {
+class AppRun(context: Context, time: DiaryTime, val guard: DamageGuard = DamageGuard(context, time)) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val guard = DamageGuard(context, time)
     val db = DiaryDatabase.open(context, guard)
     val store = DiaryStore(db, Settings(context), time, guard, scope)
 
@@ -55,4 +54,12 @@ fun Context.damagePageOf(table: String) {
     }
     check(page > 1) { "첫 페이지를 망가뜨리면 파일 자체가 열리지 않는다" }
     diaryFile.writeBytes(diaryFile.readBytes().also { it.fill('x'.code.toByte(), (page - 1) * size, page * size) })
+}
+
+/** [text]가 이어지는 일기가 든 첫 페이지 하나만 망가뜨린다. 옛 일기를 읽을 때만 손상이 드러나고 새 일기는 쓸 수 있다. */
+fun Context.damagePageFullOf(text: Char) {
+    val size = 4_096
+    val bytes = diaryFile.readBytes()
+    val start = (size until bytes.size step size).first { page -> (page until page + size).count { bytes[it] == text.code.toByte() } > size / 2 }
+    diaryFile.writeBytes(bytes.also { it.fill('x'.code.toByte(), start, start + size) })
 }

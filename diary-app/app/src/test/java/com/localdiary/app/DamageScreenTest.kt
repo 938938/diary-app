@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher.Companion.keyIsDefined
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasAnyAncestor
@@ -16,6 +17,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.localdiary.app.data.BackupEntry
+import com.localdiary.app.data.BackupFailure
+import com.localdiary.app.data.BackupState
 import com.localdiary.app.data.BackupWriter
 import com.localdiary.app.data.SaveResult
 import kotlinx.coroutines.flow.first
@@ -175,6 +178,29 @@ class DamageScreenTest : HomeScreenTest() {
         assertEquals(listOf("다시 쓴 글"), await { next.store.watchDate(LocalDate.of(2027, 1, 15)).first() }.map { it.content })
         assertTrue(next.guard.moved.value)
         next.stop()
+    }
+
+    @Test
+    fun `일기 파일이 손상되어 백업하지 못하면 다시 열라고 알리고 고른 파일은 건드리지 않는다`() {
+        AppRun(app, app.time).run {
+            await {
+                val writing = store.startNew(LocalDate.of(2027, 1, 3)) {}
+                writing.edit("옛 일기")
+                check(writing.save() == SaveResult.SAVED)
+            }
+            stop()
+        }
+        app.damagePageOf("entries")
+        app.backup.backUp(file)
+        val result = await { app.backup.state.first { it !is BackupState.Working } }
+        assertEquals(BackupState.BackupFailed(BackupFailure.DiaryDamaged), result)
+        assertEquals(emptySet<Uri>(), app.backupFiles.contents.keys)
+        inApp {
+            openBackup()
+            // 아래에 잠깐 나오는 안내가 아니라 백업 화면에 남는 결과다.
+            val onScreen = hasText(FOUND) and hasAnyAncestor(keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            waitUntil { compose.onAllNodes(onScreen).fetchSemanticsNodes().isNotEmpty() }
+        }
     }
 
     private fun breakFile() {

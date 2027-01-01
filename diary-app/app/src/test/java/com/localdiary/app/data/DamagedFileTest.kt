@@ -17,6 +17,7 @@ import com.localdiary.app.TestDiaryApp
 import com.localdiary.app.await
 import com.localdiary.app.breakSettingsWrites
 import com.localdiary.app.damagePageOf
+import com.localdiary.app.damagePageFullOf
 import com.localdiary.app.damagedNames
 import com.localdiary.app.databaseFiles
 import com.localdiary.app.diaryFile
@@ -620,6 +621,175 @@ class DamagedFileTest {
         }
     }
 
+    // 보관한 글을 손상된 파일에 넣지 않는다
+
+    @Test
+    fun `손상 표시를 남기지 못했어도 보관한 글은 새 파일의 일기가 된다`() {
+        writeThenDamageOldEntry()
+        run {
+            app.breakSettingsWrites()
+            assertNotNull(failure())
+            assertTrue(guard.found.value)
+            app.repairSettingsWrites()
+            rescueText()
+        }
+        assertFalse("표시가 없어야 이 시험이 뜻이 있다", "suspected" in record)
+        reopensWithText()
+    }
+
+    @Test
+    fun `파일을 검사하지 못했으면 보관한 글을 그대로 두고 검사한 뒤에 새 파일의 일기로 만든다`() {
+        writeThenDamageOldEntry()
+        run { assertNotNull(failure()); rescueText() }
+        repeat(2) {
+            run(inspect = { null }) {
+                assertTrue(await { store.saveLeftovers(emptySet()) }.failedAny)
+                assertEquals(listOf("보관한 글"), guard.rescued().map { it.content })
+                failure()
+            }
+        }
+        reopensWithText()
+    }
+
+    @Test
+    fun `멀쩡한 파일을 검사하지 못했을 때도 보관한 글은 나중에 한 번만 들어간다`() {
+        run { write("일기") }
+        check(DamageGuard(app, app.time).rescue(Draft("r", day, "보관한 글", 1, 1)))
+        run(inspect = { null }) {
+            assertTrue(await { store.saveLeftovers(emptySet()) }.failedAny)
+            assertEquals(listOf("일기"), contents())
+            write("그 사이에 쓴 일기")
+        }
+        repeat(2) {
+            run {
+                assertFalse(await { store.saveLeftovers(emptySet()) }.failedAny)
+                assertEquals(listOf("보관한 글", "일기", "그 사이에 쓴 일기").sorted(), contents().sorted())
+                assertEquals(emptyList<Draft>(), guard.rescued())
+            }
+        }
+        assertEquals(emptyList<String>(), app.damagedNames())
+    }
+
+    @Test
+    fun `지난 이동의 기록이 남았어도 새 파일의 손상 표시를 지우지 않는다`() {
+        for (writing in listOf(false, true)) {
+            run { write("일기") }
+            file.writeText("쓰레기")
+            run { contents() }
+            val before = app.damagedNames().filter { "-wal" !in it && "-shm" !in it }
+            writeThenDamageOldEntry()
+            run {
+                assertNotNull(failure())
+                if (writing) rescueText()
+            }
+            // 지난 이동을 마쳤다는 기록에 내내 실패했다.
+            check(record.edit().putString("moving_to", before.last()).commit())
+            assertTrue("suspected" in record)
+            run {
+                await { store.saveLeftovers(emptySet()) }
+                assertEquals(if (writing) listOf("보관한 글") else emptyList(), runCatching { contents() }.getOrNull())
+            }
+            assertEquals(before.size + 1, app.damagedNames().count { "-wal" !in it && "-shm" !in it })
+            run { assertEquals(if (writing) listOf("보관한 글") else emptyList(), contents()) }
+        }
+    }
+
+    @Test
+    fun `정상인 폰에서는 켤 때 파일을 검사하지 않는다`() {
+        repeat(3) {
+            run(inspect = { error("검사했다") }) {
+                await { store.saveLeftovers(emptySet()) }
+                check(await { store.putDraft("left", day, "쓰다 만 글 $it") })
+            }
+        }
+    }
+
+    @Test
+    fun `손상된 뒤 고친 일기와 가져온 임시 글도 처음 쓴 시간을 지킨다`() {
+        for (whileUsing in listOf(true, false)) {
+            val (uid, createdAt) = run { write("고칠 일기").let { uid -> uid to entriesOf().single { it.uid == uid }.createdAt } }
+            app.clock.advance(Duration.ofDays(5))
+            if (whileUsing) {
+                run {
+                    contents()
+                    guard.report()
+                    val writing = await { store.startWriting(uid, null) {} }!!
+                    writing.edit("고친 글")
+                    await { writing.save() }
+                }
+                file.writeText("쓰레기")
+            } else {
+                run { check(await { store.putDraft(uid, day, "고친 글") }) }
+                app.damagePageOf("room_master_table")
+            }
+            run {
+                await { store.saveLeftovers(emptySet()) }
+                val entry = entriesOf().single()
+                assertEquals("고친 글", entry.content)
+                assertEquals("$whileUsing", createdAt, entry.createdAt)
+                assertTrue(entry.updatedAt > createdAt)
+                await { store.moveToTrash(uid); store.deleteForever(uid) }
+            }
+        }
+    }
+
+    @Test
+    fun `보관한 기록을 지우지 못한 일기를 완전히 삭제하면 되살아나지 않는다`() {
+        check(DamageGuard(app, app.time).rescue(Draft("r", day, "보관한 글", 1, 1)))
+        run {
+            contents()
+            app.breakSettingsWrites()
+            await { store.saveLeftovers(emptySet()) }
+            app.repairSettingsWrites()
+            assertEquals(1, guard.rescued().size)
+            assertTrue(await { store.moveToTrash("r") && store.deleteForever("r") })
+        }
+        run {
+            await { store.saveLeftovers(emptySet()) }
+            assertEquals(emptyList<String>(), contents())
+        }
+    }
+
+    @Test
+    fun `글 하나라도 보관하지 못했으면 다른 글을 보관해도 모두 보관했다고 하지 않는다`() {
+        val guard = DamageGuard(app, app.time)
+        val (first, second) = listOf("a", "b").map { Draft(it, day, it, 1, 1) }
+        app.breakSettingsWrites()
+        assertFalse(guard.rescue(first))
+        app.repairSettingsWrites()
+        assertTrue(guard.rescue(second))
+        assertFalse(guard.textsSafe)
+        assertTrue(guard.rescue(first))
+        assertTrue(guard.textsSafe)
+        app.breakSettingsWrites()
+        assertFalse(guard.rescue(first.copy(content = "더 쓴 글")))
+        app.repairSettingsWrites()
+        assertTrue("버린 글은 보관할 것이 없다", guard.forget("a"))
+        assertTrue(guard.textsSafe)
+    }
+
+    private fun writeThenDamageOldEntry() {
+        run { repeat(20) { write("Z".repeat(1_500)) } }
+        app.damagePageFullOf('Z')
+    }
+
+    private fun AppRun.rescueText() {
+        val writing = store.startNew(day) {}
+        writing.edit("보관한 글")
+        assertEquals(SaveResult.FAILED, await { writing.save() })
+        assertEquals(listOf("보관한 글"), guard.rescued().map { it.content })
+        assertTrue(guard.textsSafe)
+    }
+
+    /** 여러 번 다시 켠다. 메인이 하는 것처럼 남은 글을 저장한 뒤 일기를 읽는다. */
+    private fun reopensWithText() {
+        repeat(3) { n ->
+            val read = run { await { store.saveLeftovers(emptySet()) }; runCatching { contents() }.getOrNull() }
+            assertEquals("${n + 1}번째", listOf("보관한 글"), read)
+        }
+        assertEquals(1, app.damagedNames().count { "-wal" !in it && "-shm" !in it })
+    }
+
     // 그 뒤
 
     @Test
@@ -644,8 +814,8 @@ class DamagedFileTest {
         }
     }
 
-    private fun <T> run(test: AppRun.() -> T): T {
-        val run = AppRun(app, app.time)
+    private fun <T> run(inspect: ((File) -> Boolean?)? = null, test: AppRun.() -> T): T {
+        val run = if (inspect == null) AppRun(app, app.time) else AppRun(app, app.time, DamageGuard(app, app.time, inspect))
         try {
             return run.test()
         } finally {
