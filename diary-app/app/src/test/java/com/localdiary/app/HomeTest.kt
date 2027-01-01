@@ -5,23 +5,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher.Companion.keyIsDefined
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.ScrollWheel
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
@@ -32,7 +26,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
-import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,10 +37,7 @@ import org.robolectric.annotation.Config
 
 /** 메인 화면. 시계는 2027년 1월 15일 금요일 오전 9시에서 시작한다. */
 @RunWith(RobolectricTestRunner::class)
-class HomeTest : AppTest() {
-    private val list get() = compose.onNode(keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
-    private val pager get() = compose.onNode(keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
-
+class HomeTest : HomeScreenTest() {
     // 날짜 고르기
 
     @Test
@@ -107,7 +97,7 @@ class HomeTest : AppTest() {
         clickDay("2027년 1월 3일")
         waitForText("1월 3일 일기 쓰기")
         waitForText("1월 3일 (일)")
-        turnTo("이전 달", "2026년 12월")
+        previousMonth("2026년 12월")
         clickDay("2026년 12월 25일")
         waitForText("2026년 12월 25일 일기 쓰기")
         waitForText("2026년 12월 25일 (금)")
@@ -150,20 +140,20 @@ class HomeTest : AppTest() {
         app.addEntry("2027-01-15", "오늘 일기")
         inApp {
             waitForText("오늘 일기")
-            turnTo("다음 달", "2027년 2월")
-            turnTo("다음 달", "2027년 3월")
+            nextMonth("2027년 2월")
+            nextMonth("2027년 3월")
             compose.onNodeWithText("오늘 일기").assertIsDisplayed()
             compose.onNodeWithText("1월 15일 (금) · 오늘").assertIsDisplayed()
             compose.onNodeWithText("오늘 일기 쓰기").assertIsDisplayed()
-            turnTo("이전 달", "2027년 2월")
-            turnTo("이전 달", "2027년 1월")
+            previousMonth("2027년 2월")
+            previousMonth("2027년 1월")
             day("2027년 1월 15일").assertIsSelected()
         }
     }
 
     @Test
-    fun `화살표를 잇달아 누르면 누른 만큼 넘어간다`() = inApp {
-        repeat(3) { compose.onNodeWithContentDescription("다음 달").performClick() }
+    fun `달력을 잇달아 밀면 민 만큼 넘어간다`() = inApp {
+        repeat(3) { pager.performTouchInput { swipeLeft() } }
         waitForText("2027년 4월")
         compose.waitForIdle()
         waitUntil { hasDay("2027년 4월 30일") }
@@ -186,8 +176,8 @@ class HomeTest : AppTest() {
     fun `12월 다음은 이듬해 1월이고 2월의 날 수가 맞다`() {
         app.clock.set("2027-12-15T09:00")
         inApp {
-            turnTo("다음 달", "2028년 1월")
-            turnTo("다음 달", "2028년 2월")
+            nextMonth("2028년 1월")
+            nextMonth("2028년 2월")
             waitUntil { hasDay("2028년 2월 29일 화요일") }
             assertFalse(hasDay("2028년 2월 30일") || hasDay("2028년 3월 1일"))
         }
@@ -202,11 +192,15 @@ class HomeTest : AppTest() {
     }
 
     @Test
-    fun `달력의 끝에서는 더 넘기는 화살표를 누를 수 없다`() {
-        app.clock.set("2100-12-10T09:00")
-        inApp {
-            compose.onNodeWithContentDescription("다음 달").assertIsNotEnabled()
-            compose.onNodeWithContentDescription("이전 달").assertIsEnabled()
+    fun `달력의 처음과 마지막 달에서는 더 넘어가지 않는다`() {
+        for ((now, month) in listOf("2100-12-10T09:00" to "2100년 12월", "1900-01-10T09:00" to "1900년 1월")) {
+            app.clock.set(now)
+            inApp {
+                waitForText(month)
+                pager.performTouchInput { if (now < "2000") swipeRight() else swipeLeft() }
+                assertOneMonth()
+                assertTrue(exists(month))
+            }
         }
     }
 
@@ -219,13 +213,13 @@ class HomeTest : AppTest() {
         waitUntil { !exists("오늘") }
         day("2027년 1월 15일").assertIsSelected()
 
-        turnTo("이전 달", "2026년 12월")
+        previousMonth("2026년 12월")
         waitForText("오늘")
         click("오늘")
         waitForText("2027년 1월")
         waitUntil { !exists("오늘") }
 
-        turnTo("이전 달", "2026년 12월")
+        previousMonth("2026년 12월")
         clickDay("2026년 12월 15일")
         waitForText("2026년 12월 15일 (화)")
         click("오늘")
@@ -302,7 +296,7 @@ class HomeTest : AppTest() {
         val circle = selected.columns { it == Color(0xFF1A1A1A) }
         assertTrue("동그라미 $circle / ${selected.width}", circle.first() > 4 && circle.last() < selected.width - 4)
 
-        turnTo("이전 달", "2026년 12월")
+        previousMonth("2026년 12월")
         for (day in listOf(20, 28, 30)) {
             val pixels = day("2026년 12월 ${day}일").captureToImage().toPixelMap()
             val ink = pixels.columns { it != pixels[0, 0] }
@@ -499,8 +493,8 @@ class HomeTest : AppTest() {
         app.addEntry("2027-01-15", "오늘 일기")
         inApp {
             waitForText("오늘 일기")
-            turnTo("다음 달", "2027년 2월")
-            turnTo("다음 달", "2027년 3월")
+            nextMonth("2027년 2월")
+            nextMonth("2027년 3월")
             pushUp()
             waitForText("2027년 1월")
             assertFolded("2027년 1월 15일", others = "2027년 1월 8일")
@@ -512,7 +506,7 @@ class HomeTest : AppTest() {
     fun `줄어든 달력에서 달을 넘기면 펼쳐진 달이 나오고 선택한 날짜는 그대로다`() = inApp {
         waitForText("이 날 쓴 일기가 없어요.")
         pushUp()
-        turnTo("다음 달", "2027년 2월")
+        nextMonth("2027년 2월")
         waitUntil { hasDay("2027년 2월 1일") && hasDay("2027년 2월 28일") }
         for (day in listOf(1, 14, 28)) day("2027년 2월 ${day}일").assertIsDisplayed()
         compose.onNodeWithText("1월 15일 (금) · 오늘").assertIsDisplayed()
@@ -520,7 +514,7 @@ class HomeTest : AppTest() {
         pushUp()
         waitForText("2027년 1월")
         assertFolded("2027년 1월 15일", others = "2027년 1월 8일")
-        turnTo("이전 달", "2026년 12월")
+        previousMonth("2026년 12월")
         for (day in listOf(1, 31)) day("2026년 12월 ${day}일").assertIsDisplayed()
 
         pushUp()
@@ -533,7 +527,7 @@ class HomeTest : AppTest() {
 
     @Test
     fun `줄어든 채 다른 달의 날짜에서 오늘로 돌아와도 줄어든 상태가 유지된다`() = inApp {
-        turnTo("이전 달", "2026년 12월")
+        previousMonth("2026년 12월")
         clickDay("2026년 12월 15일")
         waitForText("2026년 12월 15일 (화)")
         pushUp()
@@ -555,9 +549,9 @@ class HomeTest : AppTest() {
     }
 
     @Test
-    fun `화살표를 눌러 넘어가던 중에 화면이 다시 만들어져도 한 달만 보인다`() = inApp { scenario ->
+    fun `달력을 밀고 놓아 넘어가던 중에 화면이 다시 만들어져도 한 달만 보인다`() = inApp { scenario ->
         compose.mainClock.autoAdvance = false
-        compose.onNodeWithContentDescription("다음 달").performClick()
+        pager.performTouchInput { swipeLeft() }
         compose.mainClock.advanceTimeBy(100)
         scenario.recreate()
         compose.mainClock.autoAdvance = true
@@ -627,7 +621,7 @@ class HomeTest : AppTest() {
         pushUp()
         assertFolded("2027년 1월 15일", others = "2027년 1월 8일")
         compose.mainClock.autoAdvance = false
-        compose.onNodeWithContentDescription("다음 달").performClick()
+        pager.performSemanticsAction(SemanticsActions.PageRight)
         // 아직 절반도 펼쳐지지 않았을 때 당긴다.
         compose.mainClock.advanceTimeBy(16)
         list.performTouchInput {
@@ -672,26 +666,25 @@ class HomeTest : AppTest() {
     }
 
     @Test
-    @Config(qualifiers = "w800dp-h360dp-land")
-    fun `가로 화면에서도 달력을 밀면 일기가 보인다`() {
-        app.addEntry("2027-01-15", "가로에서 읽는 일기")
+    @Config(qualifiers = HALF_SCREEN)
+    fun `화면을 나눠 써도 달력을 밀면 일기가 보인다`() {
+        app.addEntry("2027-01-15", "낮은 화면에서 읽는 일기")
         inApp {
             waitForText("2027년 1월")
-            compose.onNodeWithText("2027년 1월").performTouchInput { }
             pager.performTouchInput { swipe(Offset(centerX, 200f), Offset(centerX, 0f), 400) }
-            waitForText("가로에서 읽는 일기")
-            compose.onNodeWithText("가로에서 읽는 일기").assertIsDisplayed()
+            waitForText("낮은 화면에서 읽는 일기")
+            compose.onNodeWithText("낮은 화면에서 읽는 일기").assertIsDisplayed()
             day("2027년 1월 15일").assertIsDisplayed()
         }
     }
 
     @Test
-    @Config(qualifiers = "w800dp-h360dp-land")
-    fun `가로 화면에서 펼친 달력의 첫 주가 요일 줄과 겹치지 않는다`() = checkLowScreen()
+    @Config(qualifiers = HALF_SCREEN)
+    fun `화면을 나눠 써도 펼친 달력의 첫 주가 요일 줄과 겹치지 않는다`() = checkLowScreen()
 
     @Test
-    @Config(qualifiers = "w800dp-h360dp-land", fontScale = 2f)
-    fun `가로 화면에서 글자가 가장 커도 첫 주가 요일 줄과 겹치지 않는다`() = checkLowScreen()
+    @Config(qualifiers = HALF_SCREEN, fontScale = 2f)
+    fun `나눠 쓰는 화면에서 글자가 가장 커도 첫 주가 요일 줄과 겹치지 않는다`() = checkLowScreen()
 
     /** 2027년 1월은 여섯 주다. */
     private fun checkLowScreen() = inApp {
@@ -717,9 +710,9 @@ class HomeTest : AppTest() {
     // 상태 지키기
 
     @Test
-    fun `화면을 돌려도 고른 날짜, 보던 달, 줄어든 상태가 그대로다`() = inApp { scenario ->
+    fun `화면이 다시 만들어져도 고른 날짜, 보던 달, 줄어든 상태가 그대로다`() = inApp { scenario ->
         clickDay("2027년 1월 20일")
-        turnTo("다음 달", "2027년 2월")
+        nextMonth("2027년 2월")
         scenario.recreate()
         waitForText("2027년 2월")
         compose.onNodeWithText("1월 20일 (수)").assertIsDisplayed()
@@ -735,7 +728,7 @@ class HomeTest : AppTest() {
     fun `시스템이 앱을 끝냈다가 되살려도 고른 날짜와 보던 달이 그대로다`() = throughSystemKill(
         before = {
             clickDay("2027년 1월 20일")
-            turnTo("다음 달", "2027년 2월")
+            nextMonth("2027년 2월")
         },
     ) {
         waitForText("2027년 2월")
@@ -775,7 +768,7 @@ class HomeTest : AppTest() {
         app.clock.set("2027-01-15T09:00")
         inApp { scenario ->
             clickDay("2027년 1월 8일")
-            turnTo("이전 달", "2026년 12월")
+            previousMonth("2026년 12월")
             scenario.hideAndShow()
             compose.onNodeWithText("1월 8일 (금)").assertIsDisplayed()
             compose.onNodeWithText("2026년 12월").assertIsDisplayed()
@@ -1043,48 +1036,6 @@ class HomeTest : AppTest() {
         }
     }
 
-    /** 한 달만 화면에 꼭 맞게 보인다. */
-    private fun assertOneMonth() {
-        compose.waitForIdle()
-        val page = pager.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value()
-        assertEquals("페이지 위치", 0f, page % pager.fetchSemanticsNode().size.width, 0f)
-        val days = compose.onAllNodes(keyIsDefined(SemanticsProperties.Selected)).fetchSemanticsNodes()
-        val months = days.map { it.config[SemanticsProperties.ContentDescription].single().substringBefore("월") }.toSet()
-        assertEquals(months.toString(), 1, months.size)
-        assertTrue(days.all { it.positionInRoot.x >= 7f && it.positionInRoot.x + it.size.width <= 377f })
-    }
-
-    /** 달력이 다 펼쳐졌거나 한 주로 줄어 있다. */
-    private fun assertSettled() {
-        compose.waitForIdle()
-        val height = pager.fetchSemanticsNode().size.height
-        val days = compose.onAllNodes(keyIsDefined(SemanticsProperties.Selected)).fetchSemanticsNodes()
-        val week = days.first().size.height
-        val weeks = days.map { it.positionInRoot.y }.toSet().size
-        assertEquals("달력 높이 $height, 한 주 $week, 주 $weeks", (week * weeks).toFloat(), height.toFloat(), 6f)
-    }
-
-    private fun assertExpanded() {
-        compose.waitForIdle()
-        for (day in listOf(1, 8, 15, 22, 31)) day("2027년 1월 ${day}일").assertIsDisplayed()
-    }
-
-    /** [selected]가 있는 한 주만 남아 있다. [others]는 다른 주의 날짜다. */
-    private fun assertFolded(selected: String, others: String) {
-        compose.waitForIdle()
-        day(selected).assertIsDisplayed().assertIsSelected()
-        assertFalse(hasDay(others))
-        val week = day(selected).getBoundsInRoot()
-        val calendar = pager.getBoundsInRoot()
-        assertEquals((week.bottom - week.top).value, (calendar.bottom - calendar.top).value, 1f)
-    }
-
-    private fun turnTo(arrow: String, month: String) {
-        compose.onNodeWithContentDescription(arrow).performClick()
-        waitForText(month)
-        compose.waitForIdle()
-    }
-
     private fun delete(text: String) {
         click(text)
         waitForText("수정")
@@ -1094,10 +1045,6 @@ class HomeTest : AppTest() {
         waitForHome()
         waitUntil { !exists(text) }
     }
-
-    private fun pushUp() = list.performTouchInput { swipe(Offset(centerX, bottom - 100), Offset(centerX, top - 300), 400) }
-
-    private fun pullDown() = list.performTouchInput { swipe(Offset(centerX, top + 10), Offset(centerX, top + 400), 400) }
 
     /** 천천히 밀고 멈춘 뒤 놓는다. 던지는 힘이 없다. */
     private fun drag(distance: Float) {
@@ -1114,18 +1061,6 @@ class HomeTest : AppTest() {
     }
 
     private fun TouchInjectionScope.dragSlowly(distance: Float) = repeat(20) { moveBy(Offset(0f, distance / 20), 30) }
-
-    private fun listOffset(): Float =
-        list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
-
-    private fun spoken(date: String): String =
-        day(date).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)!!.single()
-
-    private fun ActivityScenario<MainActivity>.returnAt(seoulTime: String) {
-        pressHome()
-        app.clock.set(seoulTime)
-        moveToState(Lifecycle.State.RESUMED)
-    }
 
     // 날짜 칸에 그려진 것 읽기
 

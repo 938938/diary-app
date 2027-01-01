@@ -11,10 +11,14 @@
         android:theme="@style/Theme.Diary"
         tools:targetApi="31">
 
+        <!-- 사용자가 가로 모드를 쓰지 않기로 해 세로로 고정한다(R25).
+             린트는 큰 화면의 기기를 위해 고정하지 말라고 하지만 이 앱은 폰에서만 쓴다. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:windowSoftInputMode="adjustResize">
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize"
+            tools:ignore="DiscouragedApi,LockedOrientationActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

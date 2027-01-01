@@ -68,9 +68,12 @@ class DaySizes(val circle: Dp) {
     val week = outerRing + DOT_GAP + DOT_SIZE + WEEK_GAP
 
     companion object {
+        /** 동그라미를 [wanted]만큼 키우되 오늘 테두리까지 [cellWidth]에 들어가게 한다. */
+        fun fit(wanted: Dp, cellWidth: Dp) = DaySizes(min(wanted, cellWidth - (RING_GAP + RING_WIDTH) * 2))
+
         fun of(cellWidth: Dp, density: Density): DaySizes {
             val wanted = with(density) { 15.sp.toDp() } * CIRCLE_PER_NUMBER
-            return DaySizes(min(wanted, cellWidth - (RING_GAP + RING_WIDTH) * 2))
+            return fit(wanted, cellWidth)
         }
     }
 }
@@ -92,7 +95,7 @@ fun CalendarView(
         HorizontalPager(
             state = calendar.pager,
             modifier = Modifier.clipToBounds().layout { measurable, constraints ->
-                // 가로 화면처럼 자리가 모자라면 아래쪽을 잘라 낸다. 더 큰 높이를 알리면 가운데로 맞춰져 첫 주가 요일과 겹친다.
+                // 화면을 나눠 써서 자리가 모자라면 아래쪽을 잘라 낸다. 더 큰 높이를 알리면 가운데로 맞춰져 첫 주가 요일과 겹친다.
                 val height = (calendar.visibleWeeks() * sizes.week.toPx()).roundToInt()
                     .coerceAtMost(constraints.maxHeight)
                 val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
@@ -200,7 +203,7 @@ private fun DayCell(
 
 /** 채움, 테두리, 점을 그린다. 점은 항상 동그라미 바깥 아래에 있어 셋이 겹쳐도 모두 보인다. */
 @Composable
-private fun Modifier.dayMarks(look: DayLook, sizes: DaySizes): Modifier {
+fun Modifier.dayMarks(look: DayLook, sizes: DaySizes): Modifier {
     val fill = MaterialTheme.colorScheme.primary
     val accent = MaterialTheme.colorScheme.tertiary
     return drawBehind {

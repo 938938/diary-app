@@ -376,17 +376,17 @@ class DiaryFlowTest : AppTest() {
     }
 
     @Test
-    fun `화면을 돌려도 쓰던 화면과 글이 그대로다`() = inApp { scenario ->
+    fun `화면이 다시 만들어져도 쓰던 화면과 글이 그대로다`() = inApp { scenario ->
         openNewEntry()
-        editor.performTextInput("돌리기 전")
+        editor.performTextInput("만들어지기 전")
         scenario.recreate()
         waitUntil { hasEditor() }
-        editor.performTextInput(" 돌린 뒤")
-        assertEquals("돌리기 전 돌린 뒤", editor.text())
+        editor.performTextInput(" 만들어진 뒤")
+        assertEquals("만들어지기 전 만들어진 뒤", editor.text())
         assertEquals(emptyList<Any>(), app.entryRows())
         click("저장")
         waitForHome()
-        assertEquals(listOf("돌리기 전 돌린 뒤"), app.entryRows().map { it.content })
+        assertEquals(listOf("만들어지기 전 만들어진 뒤"), app.entryRows().map { it.content })
     }
 
     @Test

@@ -12,7 +12,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -28,6 +30,7 @@ import com.localdiary.app.R
 import com.localdiary.app.ui.DiaryScreen
 import com.localdiary.app.ui.DiaryTextButton
 import com.localdiary.app.ui.DiaryTopBar
+import com.localdiary.app.ui.HideKeyboard
 import com.localdiary.app.ui.LoseTextDialog
 import com.localdiary.app.ui.fullDate
 import java.time.LocalDate
@@ -42,16 +45,25 @@ fun WriteScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val editor = state.editor
 
-    BackHandler(onBack = viewModel::saveAndClose)
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onHidden() }
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onShown() }
-    if (state.closed) {
-        LaunchedEffect(Unit) {
-            // 닫기 전에 선택해야 메인에 오늘이 잠깐 보이지 않는다.
-            state.showDate?.let(onShowDate)
-            onClose()
-        }
+    var left by remember { mutableStateOf(false) }
+    fun leave() {
+        if (left) return
+        left = true
+        // 닫기 전에 선택해야 메인에 오늘이 잠깐 보이지 않는다.
+        state.showDate?.let(onShowDate)
+        viewModel.onLeave()
+        onClose()
     }
+
+    BackHandler(onBack = viewModel::saveAndClose)
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        viewModel.onHidden()
+        // 키보드를 기다리던 중에 앱이 가려지면 바로 닫는다. 그대로 두고 시스템이 앱을 끝내면 이미 저장한 글의 쓰기 화면이 되살아난다.
+        if (state.closed) leave()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onShown() }
+    // 키보드가 남은 채 다음 화면으로 가면 거기서 내려가면서 화면이 흔들린다(R24).
+    if (state.closed) HideKeyboard(then = ::leave)
 
     DiaryScreen(
         snackbar = snackbar,
@@ -78,7 +90,7 @@ fun WriteScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.titleSmall,
                 )
-                EditorField(editor, viewModel)
+                EditorField(editor, viewModel, enabled = !state.closed)
             }
         }
     }
@@ -96,13 +108,15 @@ fun WriteScreen(
 
 /** 남은 자리를 모두 차지하고 안에서 스크롤한다. 글이 길어도 위의 날짜는 그대로 보인다. */
 @Composable
-private fun EditorField(editor: Editor, viewModel: WriteViewModel) {
+private fun EditorField(editor: Editor, viewModel: WriteViewModel, enabled: Boolean) {
     val focus = remember { FocusRequester() }
     val textColor = MaterialTheme.colorScheme.onSurface
     LaunchedEffect(editor) { focus.requestFocus() }
     BasicTextField(
         state = editor.text,
         modifier = Modifier.fillMaxSize().focusRequester(focus),
+        // 나가는 중에 입력칸을 눌러 키보드를 다시 올리지 못하게 한다.
+        enabled = enabled,
         inputTransformation = viewModel.inputLimit,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = textColor),
         cursorBrush = SolidColor(textColor),

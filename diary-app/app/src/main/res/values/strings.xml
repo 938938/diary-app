@@ -9,6 +9,7 @@
     <string name="date_short_with_year">yyyy년 M월 d일</string>
     <string name="date_spoken">yyyy년 M월 d일 EEEE</string>
     <string name="month">yyyy년 M월</string>
+    <string name="month_only">M월</string>
     <string name="time_12">a h:mm</string>
     <string name="time_24">HH:mm</string>
 
@@ -16,8 +17,6 @@
     <string name="load_failed">일기를 불러오지 못했어요.</string>
 
     <!-- 메인 -->
-    <string name="previous_month">이전 달</string>
-    <string name="next_month">다음 달</string>
     <string name="today">오늘</string>
     <string name="date_is_today">%1$s · 오늘</string>
     <string name="empty_day">이 날 쓴 일기가 없어요.</string>
@@ -28,8 +27,17 @@
     <string name="no_entries">일기 없음</string>
     <string name="expand_calendar">한 달 펼치기</string>
     <string name="collapse_calendar">한 주로 줄이기</string>
+    <string name="choose_month">다른 달 고르기</string>
     <string name="leftover_saved">쓰다 만 일기를 저장했어요.</string>
     <string name="leftover_save_failed">쓰다 만 일기를 저장하지 못했어요. 글은 지우지 않았고, 앱을 다시 열 때 또 저장해 볼게요.</string>
+
+    <!-- 연·월 바로 가기 -->
+    <string name="year">%1$d년</string>
+    <string name="previous_year">이전 연도</string>
+    <string name="next_year">다음 연도</string>
+    <string name="choose_year">연도 고르기</string>
+    <string name="this_month">이번 달</string>
+    <string name="close">닫기</string>
 
     <!-- 읽기 -->
     <!-- 예: 2027년 1월 15일 (금) 오후 9:30 -->

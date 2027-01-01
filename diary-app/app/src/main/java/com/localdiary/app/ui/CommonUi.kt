@@ -2,6 +2,7 @@ package com.localdiary.app.ui
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -9,10 +10,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -25,25 +29,39 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.localdiary.app.R
 import com.localdiary.app.ui.theme.LocalDisabledTextColor
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAccessor
 import java.util.Locale
+
+/** 키보드가 내려가기를 기다리는 가장 긴 시간. 앞뒤로 화면을 그리는 시간까지 더해 0.5초를 넘지 않게 한다. */
+private const val KEYBOARD_MILLIS = 400L
 
 /** 모든 화면의 뼈대. 상태 표시줄, 화면 잘린 곳, 키보드를 피해 내용을 놓는다. */
 @Composable
@@ -115,6 +133,50 @@ fun DiaryTextButton(
         ),
     ) {
         Text(text, fontWeight = fontWeight)
+    }
+}
+
+/** 누르면 고르는 것이 나오는 글자. 옆에 작은 아래 화살표를 붙인다. 자리가 모자라면 글자를 줄인다. */
+@Composable
+fun DropdownLabel(
+    text: String,
+    style: TextStyle,
+    actionLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClickLabel = actionLabel, role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(start = 8.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            modifier = Modifier.weight(1f, fill = false),
+            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize),
+            maxLines = 1,
+            style = style,
+        )
+        Icon(painterResource(R.drawable.ic_expand), contentDescription = null)
+    }
+}
+
+/**
+ * 키보드를 내리고 다 내려가면 [then]을 한 번 부른다. 키보드가 없었으면 바로 부르고, 내려갔다는 신호가 오지 않아도 0.5초 안에 부른다.
+ */
+@Composable
+fun HideKeyboard(then: () -> Unit) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val insets = WindowInsets.ime
+    val density = LocalDensity.current
+    val done by rememberUpdatedState(then)
+    LaunchedEffect(Unit) {
+        keyboard?.hide()
+        withTimeoutOrNull(KEYBOARD_MILLIS) { snapshotFlow { insets.getBottom(density) }.first { it == 0 } }
+        done()
     }
 }
 

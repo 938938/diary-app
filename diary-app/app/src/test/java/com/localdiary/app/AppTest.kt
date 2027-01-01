@@ -54,14 +54,14 @@ abstract class AppTest {
      * [again]이면 되살아난 화면을 그대로 둔 채 한 번 더 없앴다가 되살린다.
      */
     protected fun throughSystemKill(
-        before: () -> Unit,
+        before: (MainActivity) -> Unit,
         away: () -> Unit = {},
         again: Boolean = false,
         after: (state: ByteArray) -> Unit,
     ) {
         val first = Robolectric.buildActivity(MainActivity::class.java).setup()
         waitForHome()
-        before()
+        before(first.get())
         var state = first.killBySystem()
         away()
         var restored = restore(state)
@@ -78,11 +78,14 @@ abstract class AppTest {
     private fun ActivityController<MainActivity>.killBySystem(): ByteArray {
         compose.waitForIdle()
         val state = Bundle()
-        pause().stop().saveInstanceState(state).destroy()
-        return Parcel.obtain().run {
+        pause().stop().saveInstanceState(state)
+        // 시스템처럼 화면을 없애기 전에 내보낸다. 없애고 나면 아직 내보내지 않은 상태에서 화면별 상태가 지워진다.
+        val bytes = Parcel.obtain().run {
             writeBundle(state)
             marshall().also { recycle() }
         }
+        destroy()
+        return bytes
     }
 
     private fun restore(bytes: ByteArray): ActivityController<MainActivity> {
@@ -137,7 +140,8 @@ abstract class AppTest {
         waitUntil { !hasEditor() }
     }
 
-    protected fun hasEditor() = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
+    /** 입력할 수 있는지와 관계없이 쓰기 화면이 있는지. 나가는 중에는 입력칸이 남아 있어도 글을 받지 않는다. */
+    protected fun hasEditor() = compose.onAllNodes(keyIsDefined(SemanticsProperties.EditableText)).fetchSemanticsNodes().isNotEmpty()
 
     /** 화면 아래에 잠깐 나오는 안내만 찾는다. 화면에 적힌 같은 문구와 헷갈리지 않는다. */
     protected fun hasNotice(text: String) =

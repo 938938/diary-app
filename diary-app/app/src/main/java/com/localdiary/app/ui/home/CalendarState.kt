@@ -49,7 +49,12 @@ class CalendarState(month: YearMonth, home: YearMonth, folded: Boolean) {
         showHome()
     }
 
-    suspend fun turn(months: Int) = pager.animateScrollToPage(pager.targetPage + months)
+    /** 연·월 창에서 [month]를 골랐다. 선택한 날짜는 그대로 두고 그 달을 펼쳐서 바로 보여준다. */
+    fun jumpTo(month: YearMonth) {
+        settling?.cancel()
+        fold = 0f
+        show(month)
+    }
 
     /**
      * 두 달 사이에 멈추면 더 많이 보이는 달로 맞춘다. 화면이 보이는 동안 계속 지켜본다.
@@ -106,9 +111,11 @@ class CalendarState(month: YearMonth, home: YearMonth, folded: Boolean) {
         animateFold(1f)
     }
 
-    private fun showHome() {
-        if (month != home || pager.isScrollInProgress || pager.currentPageOffsetFraction != 0f) {
-            pager.requestScrollToPage(pageOf(home))
+    private fun showHome() = show(home)
+
+    private fun show(wanted: YearMonth) {
+        if (month != wanted || pager.isScrollInProgress || pager.currentPageOffsetFraction != 0f) {
+            pager.requestScrollToPage(pageOf(wanted))
         }
     }
 

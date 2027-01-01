@@ -1,5 +1,7 @@
 package com.localdiary.app
 
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
@@ -47,5 +49,13 @@ class MainActivityTest {
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         assertEquals("상태 표시줄", dark, bars.isAppearanceLightStatusBars)
         assertEquals("내비게이션 막대", dark, bars.isAppearanceLightNavigationBars)
+    }
+
+    @Test
+    fun `앱이 만든 모든 화면은 세로로 고정되어 있다`() {
+        val app = compose.activity.packageManager.getPackageInfo(compose.activity.packageName, PackageManager.GET_ACTIVITIES)
+        val own = app.activities!!.filter { it.name.startsWith("com.localdiary.app") }
+        assertEquals(listOf(MainActivity::class.java.name), own.map { it.name })
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, own.single().screenOrientation)
     }
 }
