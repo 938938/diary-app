@@ -165,6 +165,11 @@ abstract class HomeScreenTest : AppTest() {
         click("휴지통")
     }
 
+    protected fun openSearch() {
+        compose.onNodeWithContentDescription("검색").performClick()
+        waitUntil { hasEditor() }
+    }
+
     // 달이나 날짜를 고르는 창
 
     protected fun month(name: String) = compose.onNode(hasContentDescription(name) and keyIsDefined(SemanticsProperties.Selected))

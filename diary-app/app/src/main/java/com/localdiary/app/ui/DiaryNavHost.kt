@@ -21,6 +21,7 @@ import com.localdiary.app.ui.editor.ReadScreen
 import com.localdiary.app.ui.editor.WriteScreen
 import com.localdiary.app.ui.home.HomeScreen
 import com.localdiary.app.ui.home.HomeViewModel
+import com.localdiary.app.ui.search.SearchScreen
 import com.localdiary.app.ui.trash.TrashScreen
 import kotlinx.coroutines.flow.collectLatest
 import java.time.LocalDate
@@ -33,6 +34,7 @@ object Routes {
 
     const val HOME = "home"
     const val READ = "read/{$UID}"
+    const val SEARCH = "search"
     const val TRASH = "trash"
     const val WRITE = "write/{$UID}?$NEW_DATE={$NEW_DATE}"
 
@@ -75,6 +77,13 @@ fun DiaryNavHost(notices: Notices) {
             ReadScreen(
                 snackbar = snackbar,
                 onEdit = { nav.goFrom(here, Routes.edit(it)) },
+                onClose = { nav.close(here) },
+            )
+        }
+        composable(Routes.SEARCH) { here ->
+            SearchScreen(
+                snackbar = snackbar,
+                onRead = { nav.goFrom(here, Routes.read(it)) },
                 onClose = { nav.close(here) },
             )
         }

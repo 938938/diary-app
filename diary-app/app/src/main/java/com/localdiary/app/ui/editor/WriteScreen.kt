@@ -28,17 +28,16 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.localdiary.app.R
+import com.localdiary.app.ui.DROPDOWN_START
 import com.localdiary.app.ui.DiaryScreen
 import com.localdiary.app.ui.DiaryTextButton
 import com.localdiary.app.ui.DiaryTopBar
-import com.localdiary.app.ui.DROPDOWN_START
 import com.localdiary.app.ui.DropdownLabel
 import com.localdiary.app.ui.HideKeyboard
 import com.localdiary.app.ui.LoseTextDialog
+import com.localdiary.app.ui.SIDE
 import com.localdiary.app.ui.fullDate
 import java.time.LocalDate
-
-private val SIDE = 20.dp
 
 @Composable
 fun WriteScreen(

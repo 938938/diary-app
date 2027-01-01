@@ -19,7 +19,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.text.TextLayoutResult
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -588,10 +587,6 @@ class TrashTest : HomeScreenTest() {
             .config[SemanticsActions.OnClick].action!!
         return { compose.runOnUiThread { action() } }
     }
-
-    /** 글자가 놓인 자리보다 넓거나 높아서 잘리는지. 한 줄이 짧게 놓인 것은 잘린 것이 아니다. */
-    private fun TextLayoutResult.isCut() =
-        didOverflowHeight || (0 until lineCount).any { isLineEllipsized(it) || getLineRight(it) - getLineLeft(it) > size.width + 1 }
 
     /** 메뉴는 자기 창에서 뒤로 가기를 받는다. */
     private fun pressBackOnTopWindow() {

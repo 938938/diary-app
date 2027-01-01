@@ -184,6 +184,10 @@ abstract class AppTest {
         return results.single()
     }
 
+    /** 글자가 놓인 자리보다 넓거나 높아서 잘리는지. 한 줄이 짧게 놓인 것은 잘린 것이 아니다. */
+    protected fun TextLayoutResult.isCut() =
+        didOverflowHeight || (0 until lineCount).any { isLineEllipsized(it) || getLineRight(it) - getLineLeft(it) > size.width + 1 }
+
     protected fun SemanticsNodeInteraction.color(): Color = layout().layoutInput.style.color
 
     protected fun SemanticsNodeInteraction.isEnabled(): Boolean =

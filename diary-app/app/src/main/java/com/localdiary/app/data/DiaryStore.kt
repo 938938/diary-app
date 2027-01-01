@@ -80,6 +80,14 @@ class DiaryStore(
 
     fun watchTrash(): Flow<List<Entry>> = entries.watchTrash()
 
+    /** [query]가 본문에 있는 일기를 최근 날짜부터. [query]는 [searchQuery]를 거친 비어 있지 않은 글자다. */
+    fun watchMatches(query: String): Flow<List<FoundEntry>> = entries.watchMatches(likePattern(query))
+
+    /** 일기에서 [query] 주변의 글. 그 사이에 없어진 일기면 `null`이다. */
+    suspend fun excerpt(uid: String, query: String): Excerpt? = entries.content(uid)?.let { content ->
+        withContext(Dispatchers.Default) { excerptOf(content, query) }
+    }
+
     /**
      * 글쓰기를 시작한다. 임시 글, 저장된 일기, 빈 글 순서로 찾아 채운다.
      * [newDate]는 새 일기의 날짜다. 고칠 일기가 없거나 읽지 못하면 `null`이다. 이때 빈 글로 열면 안 된다.

@@ -1,7 +1,6 @@
 package com.localdiary.app.ui.home
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.rememberScrollableState
@@ -25,7 +24,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -61,7 +59,6 @@ import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -75,8 +72,11 @@ import com.localdiary.app.ui.DiaryIconButton
 import com.localdiary.app.ui.DiaryScreen
 import com.localdiary.app.ui.DiaryTextButton
 import com.localdiary.app.ui.DropdownLabel
+import com.localdiary.app.ui.EntryRow
 import com.localdiary.app.ui.PREVIEW_LINES
+import com.localdiary.app.ui.QuietMessage
 import com.localdiary.app.ui.Routes
+import com.localdiary.app.ui.SIDE
 import com.localdiary.app.ui.TopBarRow
 import com.localdiary.app.ui.format
 import com.localdiary.app.ui.fullDate
@@ -84,7 +84,6 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 
-internal val SIDE = 20.dp
 private val CALENDAR_SIDE = 8.dp
 
 /** 쓰기 버튼과 화면 아래 사이(Scaffold가 정한 값), 쓰기 버튼과 마지막 일기 사이. */
@@ -122,6 +121,7 @@ fun HomeScreen(
                 selected,
                 today,
                 onToday = viewModel::selectToday,
+                onSearch = { viewModel.open(Routes.SEARCH) },
                 onTrash = { viewModel.open(Routes.TRASH) },
             )
         },
@@ -222,13 +222,14 @@ private fun OpenWhenReady(viewModel: HomeViewModel, onOpen: (route: String) -> U
     }
 }
 
-/** 연·월, `[오늘]`, `⋮`. 글자가 커서 자리가 모자라면 연·월을 줄여 버튼이 밀려나지 않게 한다. */
+/** 연·월, `[오늘]`, 검색, `⋮`. 글자가 커서 자리가 모자라면 연·월을 줄여 버튼이 밀려나지 않게 한다. */
 @Composable
 private fun MonthBar(
     calendar: CalendarState,
     selected: LocalDate,
     today: LocalDate,
     onToday: () -> Unit,
+    onSearch: () -> Unit,
     onTrash: () -> Unit,
 ) {
     val month = calendar.month
@@ -239,6 +240,7 @@ private fun MonthBar(
             MonthTitle(calendar, month, onClick = { choosing = true }, Modifier.weight(1f, fill = false))
             if (selected != today || month != thisMonth) DiaryTextButton(stringResource(R.string.today), onToday)
         }
+        DiaryIconButton(R.drawable.ic_search, stringResource(R.string.search), onSearch)
         MoreMenu(onTrash)
     }
     if (choosing) {
@@ -347,15 +349,7 @@ private fun EntryList(
         if (day.failed) {
             item { Text(stringResource(R.string.load_failed), Modifier.padding(horizontal = SIDE, vertical = 16.dp)) }
         } else if (day.entries.isEmpty()) {
-            item {
-                Text(
-                    stringResource(R.string.empty_day),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = SIDE, vertical = 32.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+            item { QuietMessage(stringResource(R.string.empty_day)) }
         }
         // 첫 일기 위에는 입력칸의 밑줄이 있다.
         itemsIndexed(day.entries, key = { _, entry -> entry.uid }) { index, entry ->
@@ -366,14 +360,10 @@ private fun EntryList(
 
 @Composable
 private fun EntryPreview(entry: Entry, line: Boolean, onRead: (uid: String) -> Unit) {
-    Column {
-        if (line) HorizontalDivider(Modifier.padding(horizontal = SIDE))
+    EntryRow(line, onClick = { onRead(entry.uid) }) {
         Text(
             entry.content,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onRead(entry.uid) }
-                .padding(horizontal = SIDE, vertical = 16.dp),
+            modifier = Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.bodyLarge,
             maxLines = PREVIEW_LINES,
             overflow = TextOverflow.Ellipsis,

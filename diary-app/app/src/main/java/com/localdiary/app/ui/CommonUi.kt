@@ -4,6 +4,9 @@ import android.content.res.Resources
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -22,6 +25,7 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -52,6 +56,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -71,6 +76,9 @@ private const val KEYBOARD_MILLIS = 400L
 
 /** 목록에서 일기 하나를 보여주는 줄 수(R20). */
 const val PREVIEW_LINES = 3
+
+/** 글과 화면 양옆 사이. */
+val SIDE = 20.dp
 
 /** 모든 화면의 뼈대. 상태 표시줄, 화면 잘린 곳, 키보드를 피해 내용을 놓는다. */
 @Composable
@@ -199,6 +207,34 @@ fun HideKeyboard(then: () -> Unit) {
         keyboard?.hide()
         withTimeoutOrNull(KEYBOARD_MILLIS) { snapshotFlow { insets.getBottom(density) }.first { it == 0 } }
         done()
+    }
+}
+
+/** 보여줄 일기가 없을 때 화면 가운데에 적는 안내. */
+@Composable
+fun QuietMessage(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier = modifier.fillMaxWidth().padding(horizontal = SIDE, vertical = 32.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
+/** 목록에서 누르면 열리는 일기 하나. [line]이면 위의 일기와 나누는 선을 긋는다. */
+@Composable
+fun EntryRow(line: Boolean, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Column {
+        if (line) HorizontalDivider(Modifier.padding(horizontal = SIDE))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = SIDE, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            content = content,
+        )
     }
 }
 

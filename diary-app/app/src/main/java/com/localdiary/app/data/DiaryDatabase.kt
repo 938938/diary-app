@@ -81,6 +81,16 @@ interface EntryDao {
     @Query("SELECT * FROM entries WHERE trashDaysLeft IS NOT NULL ORDER BY trashDaysLeft DESC, id DESC")
     fun watchTrash(): Flow<List<Entry>>
 
+    /** 본문에 [pattern]이 있는 일기. 본문을 함께 읽으면 긴 일기가 많을 때 메모리가 모자라므로 [content]로 따로 읽는다. */
+    @Query(
+        "SELECT uid, date, updatedAt FROM entries WHERE trashDaysLeft IS NULL AND content LIKE :pattern ESCAPE '\\' " +
+            "ORDER BY date DESC, createdAt DESC, id DESC",
+    )
+    fun watchMatches(pattern: String): Flow<List<FoundEntry>>
+
+    @Query("SELECT content FROM entries WHERE uid = :uid")
+    suspend fun content(uid: String): String?
+
     /** 휴지통의 일기도 찾는다. */
     @Query("SELECT * FROM entries WHERE uid = :uid")
     suspend fun find(uid: String): Entry?

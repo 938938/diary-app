@@ -24,6 +24,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -48,6 +49,7 @@ private const val EMPTY = "이 날 쓴 일기가 없어요."
 private const val HINT = "여기에 바로 쓰기"
 private const val SAVE_FAILED = "저장하지 못했어요. 폰의 저장 공간을 확인해 주세요."
 private const val DRAFT_FAILED = "쓰던 글을 임시로 저장하지 못했어요. 폰의 저장 공간을 확인해 주세요."
+private const val SEARCH_GUIDE = "찾고 싶은 글자를 입력하세요."
 private val BAR = setOf("취소", "넓게 쓰기", "저장")
 
 /** 메인 화면에서 바로 쓰기(R14). 시계는 2027년 1월 15일 금요일 오전 9시에서 시작한다. */
@@ -172,7 +174,8 @@ class QuickInputTest : HomeScreenTest() {
             val rows = app.entryRows().filter { it.content == "$name 전에 쓴 글" }
             assertEquals(name, listOf("2027-01-08"), rows.map { it.date })
             assertEquals(name, emptyList<String>(), app.draftTexts())
-            assertFalse(name, scenario.keyboardRequested())
+            // 검색 화면은 열리면 바로 입력할 수 있게 키보드를 다시 올린다.
+            assertEquals(name, name == "검색", scenario.keyboardRequested())
             if (leave.staysHome) {
                 waitUntil { !hasBar() }
                 assertEquals(name, "", quick.text())
@@ -1120,12 +1123,13 @@ class QuickInputTest : HomeScreenTest() {
         }) { waitUntil { selectedDay().startsWith("2027년 1월 7일") } },
         "오늘" to Leave({ click("오늘") }) { waitForText("1월 15일 (금) · 오늘") },
         "일기" to Leave({ click("지난 일기") }, staysHome = false) { waitForText("수정") },
+        "검색" to Leave({ compose.onNodeWithContentDescription("검색").performClick() }, staysHome = false) { waitForText(SEARCH_GUIDE) },
         "휴지통" to Leave({ openTrash() }, staysHome = false) { waitForText("휴지통이 비어 있어요.") },
         "뒤로 가기" to Leave({ it.pressBack() }) { waitUntil { selectedDay().startsWith("2027년 1월 8일") } },
     )
 
     /** 메인 위에 [leaves]가 여는 화면이 있는지. */
-    private fun elsewhere() = exists("수정") || exists("휴지통이 비어 있어요.")
+    private fun elsewhere() = exists("수정") || exists("휴지통이 비어 있어요.") || exists(SEARCH_GUIDE)
 
     private fun type(text: String) {
         waitUntil { hasQuick() }

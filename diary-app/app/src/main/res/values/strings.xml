@@ -56,6 +56,20 @@
     <string name="moved_to_trash">휴지통으로 옮겼어요.</string>
     <string name="delete_failed">삭제하지 못했어요. 폰의 저장 공간을 확인해 주세요.</string>
 
+    <!-- 검색 -->
+    <string name="search">검색</string>
+    <string name="search_hint">검색어</string>
+    <string name="search_clear">검색어 지우기</string>
+    <string name="search_guide">찾고 싶은 글자를 입력하세요.</string>
+    <string name="searching">찾는 중이에요.</string>
+    <string name="search_count">%1$d개 찾음</string>
+    <!-- %2$s는 검색어에 맞는 조사다. 예: '공원'이 들어간 일기가 없어요. / '커피'가 들어간 일기가 없어요. -->
+    <string name="search_none">\'%1$s\'%2$s 들어간 일기가 없어요.</string>
+    <string name="subject_after_consonant">이</string>
+    <string name="subject_after_vowel">가</string>
+    <string name="subject_unknown">이(가)</string>
+    <string name="search_too_long">검색어는 100자까지 쓸 수 있어요. 방금 넣은 글은 들어가지 않았어요.</string>
+
     <!-- 휴지통 -->
     <string name="trash">휴지통</string>
     <string name="trash_about">지운 일기는 30일 뒤에 완전히 사라져요.\n앱을 오래 열지 않으면 더 오래 남아 있어요.</string>

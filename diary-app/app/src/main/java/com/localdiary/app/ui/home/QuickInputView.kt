@@ -42,6 +42,7 @@ import com.localdiary.app.R
 import com.localdiary.app.ui.DiaryTextButton
 import com.localdiary.app.ui.HideKeyboard
 import com.localdiary.app.ui.LoseTextDialog
+import com.localdiary.app.ui.SIDE
 
 /** 입력칸은 글에 맞춰 이만큼까지 늘어난다. 더 길면 안에서 스크롤한다. */
 private const val MAX_LINES = 8
