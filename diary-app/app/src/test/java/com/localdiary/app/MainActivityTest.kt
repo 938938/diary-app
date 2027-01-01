@@ -1,0 +1,50 @@
+package com.localdiary.app
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.core.view.WindowCompat
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** 지원하는 가장 낮은 버전(26)과 이 Mac에서 시험할 수 있는 가장 높은 버전(35)에서 앱을 켜 본다. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [26, 35])
+class MainActivityTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    @Config(qualifiers = "notnight")
+    fun `밝은 설정이면 흰 화면에 어두운 막대 아이콘으로 켜진다`() {
+        assertEquals(Color(0xFFFFFFFF), centerPixel())
+        assertBarIconsAreDark(true)
+    }
+
+    @Test
+    @Config(qualifiers = "night")
+    fun `어두운 설정이면 어두운 화면에 밝은 막대 아이콘으로 켜진다`() {
+        assertEquals(Color(0xFF121212), centerPixel())
+        assertBarIconsAreDark(false)
+    }
+
+    private fun centerPixel(): Color {
+        val pixels = compose.onRoot().captureToImage().toPixelMap()
+        return pixels[pixels.width / 2, pixels.height / 2]
+    }
+
+    private fun assertBarIconsAreDark(dark: Boolean) = compose.runOnIdle {
+        val window = compose.activity.window
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        assertEquals("상태 표시줄", dark, bars.isAppearanceLightStatusBars)
+        assertEquals("내비게이션 막대", dark, bars.isAppearanceLightNavigationBars)
+    }
+}

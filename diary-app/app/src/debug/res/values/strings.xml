@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 시험판에 실제 일기를 쓰는 실수를 막는다. -->
+    <string name="app_name">일기 시험판</string>
+</resources>
