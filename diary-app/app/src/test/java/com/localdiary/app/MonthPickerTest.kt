@@ -45,13 +45,14 @@ import org.robolectric.shadows.ShadowDialog
 class MonthPickerTest : HomeScreenTest() {
     @Test
     fun `이전 달과 다음 달 버튼이 없다`() = inApp {
+        waitForText("여기에 바로 쓰기")
         assertFalse(compose.onAllNodesWithContentDescription("달", substring = true).fetchSemanticsNodes()
             .any { SemanticsActions.OnClick in it.config && SemanticsProperties.Selected !in it.config })
-        // 메인에서 누를 수 있는 것은 연·월, 날짜, 쓰기 버튼뿐이다.
+        // 메인에서 누를 수 있는 것은 연·월, 날짜, 바로 입력칸, 쓰기 버튼뿐이다.
         val buttons = compose.onAllNodes(keyIsDefined(SemanticsActions.OnClick)).fetchSemanticsNodes()
             .filter { SemanticsProperties.Selected !in it.config }
         assertEquals(
-            setOf("2027년 1월", "오늘 일기 쓰기"),
+            setOf("2027년 1월", "여기에 바로 쓰기", "오늘 일기 쓰기"),
             buttons.map { it.config[SemanticsProperties.Text].single().text }.toSet(),
         )
     }
@@ -285,6 +286,29 @@ class MonthPickerTest : HomeScreenTest() {
         month("2031년 5월").performClick()
         assertShows("2031년 5월", 1, 31)
         assertSelectionKept()
+    }
+
+    @Test
+    fun `창이 열린 채 다음 날 돌아오면 오늘이 선택되고 창에서 이어서 고를 수 있다`() {
+        app.clock.set("2027-01-31T22:00")
+        app.addEntry("2027-02-01", "새 날의 일기")
+        inApp { scenario ->
+            openPicker("2027년 1월")
+            click("2027년")
+            chooseYear("2026년")
+            scenario.returnAt("2027-02-01T07:00")
+            waitForText("새 날의 일기")
+            compose.onNodeWithText("2026년").assertIsDisplayed()
+            compose.onNodeWithText("2월 1일 (월) · 오늘").assertExists()
+            month("2026년 12월").performClick()
+            waitUntil { !exists("닫기") }
+            assertShows("2026년 12월", first = 1, last = 31)
+            compose.onNodeWithText("2월 1일 (월) · 오늘").assertIsDisplayed()
+            compose.onNodeWithText("오늘 일기 쓰기").assertIsDisplayed()
+            click("오늘")
+            waitForText("2027년 2월")
+            day("2027년 2월 1일").assertIsSelected()
+        }
     }
 
     @Test

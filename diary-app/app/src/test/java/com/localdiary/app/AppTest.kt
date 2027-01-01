@@ -10,9 +10,9 @@ import androidx.compose.ui.test.SemanticsMatcher.Companion.keyIsDefined
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -38,7 +38,9 @@ abstract class AppTest {
     val compose = createEmptyComposeRule()
 
     protected val app = RuntimeEnvironment.getApplication() as TestDiaryApp
-    protected val editor get() = compose.onNode(hasSetTextAction())
+
+    /** 쓰기 화면의 입력칸. 메인의 바로 입력칸은 목록 안에 있다. */
+    protected val editor get() = compose.onNode(hasSetTextAction() and !hasAnyAncestor(hasScrollToIndexAction()))
 
     /** 앱을 새로 켜서 [test]를 실행하고 완전히 닫는다. */
     protected fun inApp(test: (ActivityScenario<MainActivity>) -> Unit) {
@@ -51,12 +53,12 @@ abstract class AppTest {
 
     /**
      * 앱을 쓰다가 시스템이 화면을 없앤 뒤 저장된 상태로 되살린다. [away]는 그 사이에 일어난 일이다.
-     * [again]이면 되살아난 화면을 그대로 둔 채 한 번 더 없앴다가 되살린다.
+     * [again]을 주면 되살아난 화면이 그만큼 준비되기를 기다렸다가 그대로 둔 채 한 번 더 없애고 되살린다.
      */
     protected fun throughSystemKill(
         before: (MainActivity) -> Unit,
         away: () -> Unit = {},
-        again: Boolean = false,
+        again: (() -> Boolean)? = null,
         after: (state: ByteArray) -> Unit,
     ) {
         val first = Robolectric.buildActivity(MainActivity::class.java).setup()
@@ -65,8 +67,8 @@ abstract class AppTest {
         var state = first.killBySystem()
         away()
         var restored = restore(state)
-        if (again) {
-            compose.waitUntil(10_000) { compose.onAllNodes(isRoot()).fetchSemanticsNodes().isNotEmpty() }
+        if (again != null) {
+            waitUntil(again)
             state = restored.killBySystem()
             restored = restore(state)
         }
@@ -141,7 +143,9 @@ abstract class AppTest {
     }
 
     /** 입력할 수 있는지와 관계없이 쓰기 화면이 있는지. 나가는 중에는 입력칸이 남아 있어도 글을 받지 않는다. */
-    protected fun hasEditor() = compose.onAllNodes(keyIsDefined(SemanticsProperties.EditableText)).fetchSemanticsNodes().isNotEmpty()
+    protected fun hasEditor() = compose
+        .onAllNodes(keyIsDefined(SemanticsProperties.EditableText) and !hasAnyAncestor(hasScrollToIndexAction()))
+        .fetchSemanticsNodes().isNotEmpty()
 
     /** 화면 아래에 잠깐 나오는 안내만 찾는다. 화면에 적힌 같은 문구와 헷갈리지 않는다. */
     protected fun hasNotice(text: String) =

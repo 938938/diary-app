@@ -15,11 +15,12 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -46,6 +47,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -69,6 +71,7 @@ import com.localdiary.app.data.Entry
 import com.localdiary.app.ui.DiaryScreen
 import com.localdiary.app.ui.DiaryTextButton
 import com.localdiary.app.ui.DropdownLabel
+import com.localdiary.app.ui.Routes
 import com.localdiary.app.ui.TopBarRow
 import com.localdiary.app.ui.format
 import com.localdiary.app.ui.fullDate
@@ -79,7 +82,7 @@ import java.time.YearMonth
 /** 목록에서 일기 하나를 보여주는 줄 수(R20). */
 private const val PREVIEW_LINES = 3
 
-private val SIDE = 20.dp
+internal val SIDE = 20.dp
 private val CALENDAR_SIDE = 8.dp
 
 /** 쓰기 버튼과 화면 아래 사이(Scaffold가 정한 값), 쓰기 버튼과 마지막 일기 사이. */
@@ -89,10 +92,10 @@ private val BUTTON_MARGIN = 16.dp
 fun HomeScreen(
     viewModel: HomeViewModel,
     snackbar: SnackbarHostState,
-    onWrite: (LocalDate) -> Unit,
-    onRead: (uid: String) -> Unit,
+    onOpen: (route: String) -> Unit,
 ) {
     val calendar = viewModel.calendar
+    val input = viewModel.input
     val today by viewModel.today.collectAsStateWithLifecycle()
     val selected by viewModel.selected.collectAsStateWithLifecycle()
     val days by viewModel.days.collectAsStateWithLifecycle()
@@ -105,13 +108,25 @@ fun HomeScreen(
     }
     // 밀던 중에 화면이 사라져도 두 날짜가 반씩 걸린 채 남지 않게 한다.
     DisposableEffect(viewModel) { onDispose { viewModel.swipe.stop() } }
+    OpenWhenReady(viewModel, onOpen)
+    InputEffects(input, onBack = viewModel::saveInput)
 
     var buttonHeight by remember { mutableIntStateOf(0) }
     DiaryScreen(
         snackbar = snackbar,
         topBar = { MonthBar(calendar, selected, today, onToday = viewModel::selectToday) },
         floatingButton = {
-            WriteButton(selected, today, { onWrite(selected) }, Modifier.onSizeChanged { buttonHeight = it.height })
+            if (!input.active) {
+                WriteButton(
+                    selected,
+                    today,
+                    onClick = { viewModel.open(Routes.writeNew(selected)) },
+                    Modifier.onSizeChanged { buttonHeight = it.height },
+                )
+            }
+        },
+        bottomBar = {
+            if (input.active) InputBar(input, onWiden = viewModel::widenInput, onSave = viewModel::saveInput)
         },
     ) { padding ->
         BoxWithConstraints(
@@ -126,7 +141,13 @@ fun HomeScreen(
             val weekHeight = with(density) { sizes.week.toPx() }
             val width = constraints.maxWidth.toFloat()
             val scroll = rememberFoldOnScroll(calendar, weekHeight)
+            // 키보드와 버튼 줄, 내비게이션 막대가 가리는 높이.
+            val covered = padding.calculateBottomPadding()
+            val header = maxHeight - covered - inputHeight(lines = if (input.typing) 2 else 1)
             LaunchedEffect(calendar) { calendar.keepMonthAligned() }
+            LaunchedEffect(calendar, input) {
+                snapshotFlow { input.typing }.collect { if (it) calendar.collapse() }
+            }
             LaunchedEffect(calendar) {
                 snapshotFlow { calendar.mustExpand }.collect { if (it) calendar.expand() }
             }
@@ -134,9 +155,11 @@ fun HomeScreen(
             // 달력은 목록 안에 넣지 않는다. 넣으면 스크롤할 때 화면 밖으로 나간다(R19).
             Column(Modifier.fillMaxSize().nestedScroll(scroll)) {
                 // 달력을 위아래로 밀어도 목록을 밀 때와 같다. 화면을 나눠 쓰면 펼친 달력이 목록을 다 가린다.
-                val header = rememberScrollableState { 0f }
-                SettleWhenStopped(calendar, header, weekHeight)
-                Column(Modifier.scrollable(header, Orientation.Vertical)) {
+                val headerScroll = rememberScrollableState { 0f }
+                SettleWhenStopped(calendar, headerScroll, weekHeight)
+                Column(
+                    Modifier.heightIn(max = header.coerceAtLeast(0.dp)).scrollable(headerScroll, Orientation.Vertical),
+                ) {
                     CalendarView(
                         calendar = calendar,
                         selected = selected,
@@ -144,20 +167,47 @@ fun HomeScreen(
                         counts = counts,
                         sizes = sizes,
                         onSelect = viewModel::select,
-                        // 자리가 모자라도 날짜 줄은 남긴다.
+                        hideIfLow = input.typing,
+                        // 자리가 모자라도 날짜 줄과 입력칸은 남긴다.
                         modifier = Modifier.weight(1f, fill = false).padding(horizontal = CALENDAR_SIDE),
                     )
-                    DayStrip(viewModel.swipe, shown, width, viewModel::select) { DateTitle(it, today) }
+                    DayStrip(viewModel.swipe, shown, width, viewModel::turnTo) { DateTitle(it, today) }
                 }
-                val bottom = padding.calculateBottomPadding() + with(density) { buttonHeight.toDp() } + BUTTON_MARGIN * 2
-                DayStrip(viewModel.swipe, shown, width, viewModel::select, Modifier.fillMaxSize()) { date ->
+                // 쓰기 버튼은 목록 위에 떠 있고, 버튼 줄과 키보드 뒤로는 목록이 들어가지 않는다. 그래야 커서가 가려지지 않는다.
+                val bottom = if (input.active) 0.dp else covered + with(density) { buttonHeight.toDp() } + BUTTON_MARGIN * 2
+                DayStrip(
+                    viewModel.swipe,
+                    shown,
+                    width,
+                    viewModel::turnTo,
+                    Modifier.fillMaxSize().padding(bottom = if (input.active) covered else 0.dp),
+                ) { date ->
                     days[date]?.let { day ->
                         val list = rememberLazyListState()
                         SettleWhenStopped(calendar, list, weekHeight)
-                        EntryList(day, list, bottom = PaddingValues(bottom = bottom), onRead)
+                        // 미는 동안 쓰던 글은 쓰던 날짜에만 보이고 옆 날짜에는 빈 입력칸이 보인다.
+                        EntryList(
+                            day,
+                            list,
+                            bottom = PaddingValues(bottom = bottom),
+                            input = input.takeIf { date == viewModel.swipe.date },
+                            onRead = { viewModel.open(Routes.read(it)) },
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+/** 열어야 할 화면이 있으면 키보드가 내려간 뒤에 연다. 키보드가 남은 채 열면 다음 화면이 흔들린다(R24). */
+@Composable
+private fun OpenWhenReady(viewModel: HomeViewModel, onOpen: (route: String) -> Unit) {
+    val route = viewModel.opening
+    if (route != null && !viewModel.input.closing) {
+        LaunchedEffect(route) {
+            viewModel.onOpened()
+            onOpen(route)
         }
     }
 }
@@ -223,8 +273,25 @@ private fun DateTitle(date: LocalDate, today: LocalDate) {
 }
 
 @Composable
-private fun EntryList(day: DayEntries, list: LazyListState, bottom: PaddingValues, onRead: (uid: String) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = bottom) {
+private fun EntryList(
+    day: DayEntries,
+    list: LazyListState,
+    bottom: PaddingValues,
+    input: QuickInput?,
+    onRead: (uid: String) -> Unit,
+) {
+    val height = remember { mutableIntStateOf(0) }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().layout { measurable, constraints ->
+            height.intValue = constraints.maxHeight
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        },
+        state = list,
+        contentPadding = bottom,
+    ) {
+        // 목록과 함께 올라가야 일기를 볼 자리가 넓다. 글은 ViewModel에 있어 화면 밖으로 나가도 그대로다.
+        item(key = "input") { InputItem(input, maxHeight = { height.intValue }) }
         if (day.failed) {
             item { Text(stringResource(R.string.load_failed), Modifier.padding(horizontal = SIDE, vertical = 16.dp)) }
         } else if (day.entries.isEmpty()) {
@@ -238,14 +305,17 @@ private fun EntryList(day: DayEntries, list: LazyListState, bottom: PaddingValue
                 )
             }
         }
-        items(day.entries, key = { it.uid }) { EntryPreview(it, onRead) }
+        // 첫 일기 위에는 입력칸의 밑줄이 있다.
+        itemsIndexed(day.entries, key = { _, entry -> entry.uid }) { index, entry ->
+            EntryPreview(entry, line = index > 0, onRead)
+        }
     }
 }
 
 @Composable
-private fun EntryPreview(entry: Entry, onRead: (uid: String) -> Unit) {
+private fun EntryPreview(entry: Entry, line: Boolean, onRead: (uid: String) -> Unit) {
     Column {
-        HorizontalDivider(Modifier.padding(horizontal = SIDE))
+        if (line) HorizontalDivider(Modifier.padding(horizontal = SIDE))
         Text(
             entry.content,
             modifier = Modifier

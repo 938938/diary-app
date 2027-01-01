@@ -1,5 +1,6 @@
 package com.localdiary.app.ui
 
+import android.content.res.Resources
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -21,8 +22,9 @@ import com.localdiary.app.R
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
+import java.time.LocalDate
 
-class Notice(@StringRes val text: Int, val isError: Boolean)
+class Notice(val isError: Boolean, val text: (Resources) -> String)
 
 /** 화면 아래에 잠깐 보여줄 안내. 보낸 화면이 닫혀도 다음 화면에서 보이도록 앱 범위에 둔다. */
 class Notices {
@@ -30,11 +32,16 @@ class Notices {
     val flow: Flow<Notice> = channel.receiveAsFlow()
 
     fun info(@StringRes text: Int) {
-        channel.trySend(Notice(text, isError = false))
+        channel.trySend(Notice(isError = false) { it.getString(text) })
+    }
+
+    /** [text]의 `%1$s` 자리에 [datePattern] 모양의 날짜를 넣는다. */
+    fun info(@StringRes text: Int, date: LocalDate, @StringRes datePattern: Int) {
+        channel.trySend(Notice(isError = false) { it.getString(text, date.format(it, datePattern)) })
     }
 
     fun error(@StringRes text: Int) {
-        channel.trySend(Notice(text, isError = true))
+        channel.trySend(Notice(isError = true) { it.getString(text) })
     }
 }
 

@@ -30,6 +30,7 @@ class Writing internal constructor(
     private var failureTold = false
     private var idleTimer: Job? = null
     private var busyTimer: Job? = null
+    private var retryTimer: Job? = null
 
     /** 쓰기 시작할 때의 일기(새 일기면 빈 글)와 달라졌는지. */
     val isChanged: Boolean get() = date != originalDate || normalizeDiaryText(text) != originalText
@@ -56,6 +57,20 @@ class Writing internal constructor(
     /** 쓰던 글을 버린다. 원래 일기는 그대로 둔다. 임시 글을 지우지 못하면 `false`이고 계속 쓸 수 있다. */
     suspend fun discard(): Boolean =
         finish { if (store.deleteDraft(uid)) SaveResult.UNCHANGED else SaveResult.FAILED } != SaveResult.FAILED
+
+    /**
+     * 쓰던 글을 임시 글로 남기고 손을 뗀다. 다음 화면이 같은 [uid]로 이어 쓴다. 그 화면이 열릴 때까지 이 글은 열려 있는 것으로 친다.
+     * 임시 글을 저장하지 못했으면 `false`이고 계속 쓸 수 있다.
+     */
+    suspend fun handOver(): Boolean {
+        cancelTimers()
+        return store.inOrder {
+            // 실패하면 부른 쪽이 알린다.
+            if (draftIsOld) failureTold = true
+            writeDraft()
+            (end == null && !draftIsOld).also { if (it) closed = true }
+        }.await()
+    }
 
     /** 저장도 취소도 하지 않고 화면이 사라질 때 부른다. 글은 임시 글로 남아 다음에 일기가 된다. */
     fun close() {
@@ -89,9 +104,21 @@ class Writing internal constructor(
         if (store.putDraft(uid, date, written)) {
             failureTold = false
             if (written == text) draftIsOld = false
-        } else if (!failureTold) {
-            failureTold = true
-            onDraftFailed()
+        } else {
+            scheduleRetry()
+            if (!failureTold) {
+                failureTold = true
+                onDraftFailed()
+            }
+        }
+    }
+
+    /** 입력이 없어도 다시 시도한다. 저장 공간이 생겼을 때 글이 메모리에만 남아 있지 않게 한다. */
+    private fun scheduleRetry() {
+        retryTimer?.cancel()
+        retryTimer = store.scope.launch {
+            delay(DRAFT_RETRY_MILLIS)
+            saveDraftNow()
         }
     }
 
@@ -112,6 +139,7 @@ class Writing internal constructor(
     private fun cancelTimers() {
         idleTimer?.cancel()
         busyTimer?.cancel()
+        retryTimer?.cancel()
     }
 
     companion object {
@@ -120,5 +148,8 @@ class Writing internal constructor(
 
         /** 멈추지 않고 입력하면 이 간격으로 임시 저장한다. */
         const val DRAFT_BUSY_MILLIS = 2_000L
+
+        /** 임시 저장에 실패하면 입력이 없어도 이 간격으로 다시 시도한다. */
+        const val DRAFT_RETRY_MILLIS = 10_000L
     }
 }

@@ -25,7 +25,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -78,7 +78,7 @@ class DaySizes(val circle: Dp) {
     }
 }
 
-/** 요일 줄과 달력. 줄어들면 선택한 날짜의 주만 남는다. */
+/** 요일 줄과 달력. 줄어들면 선택한 날짜의 주만 남는다. [hideIfLow]이면 한 주도 다 보이지 않을 만큼 자리가 모자랄 때 숨는다. */
 @Composable
 fun CalendarView(
     calendar: CalendarState,
@@ -87,20 +87,15 @@ fun CalendarView(
     counts: Map<LocalDate, Int>,
     sizes: DaySizes,
     onSelect: (LocalDate) -> Unit,
+    hideIfLow: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val folded by remember(calendar) { derivedStateOf { calendar.fold == 1f } }
-    Column(modifier) {
+    val content = @Composable {
         WeekdayRow()
         HorizontalPager(
             state = calendar.pager,
-            modifier = Modifier.clipToBounds().layout { measurable, constraints ->
-                // 화면을 나눠 써서 자리가 모자라면 아래쪽을 잘라 낸다. 더 큰 높이를 알리면 가운데로 맞춰져 첫 주가 요일과 겹친다.
-                val height = (calendar.visibleWeeks() * sizes.week.toPx()).roundToInt()
-                    .coerceAtMost(constraints.maxHeight)
-                val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
-                layout(placeable.width, height) { placeable.place(0, 0) }
-            },
+            modifier = Modifier.clipToBounds(),
             verticalAlignment = Alignment.Top,
         ) { page ->
             val month = monthAt(page)
@@ -131,6 +126,18 @@ fun CalendarView(
                     }
                 }
             }
+        }
+    }
+    Layout(content, modifier) { (weekdays, pager), constraints ->
+        val top = weekdays.measure(constraints.copy(minHeight = 0))
+        val room = (constraints.maxHeight - top.height).coerceAtLeast(0)
+        if (hideIfLow && room < sizes.week.toPx().toInt()) return@Layout layout(constraints.maxWidth, 0) { }
+        // 자리가 모자라면 아래쪽을 잘라 낸다. 더 큰 높이를 알리면 가운데로 맞춰져 첫 주가 요일과 겹친다.
+        val height = (calendar.visibleWeeks() * sizes.week.toPx()).roundToInt().coerceAtMost(room)
+        val weeks = pager.measure(constraints.copy(minHeight = height, maxHeight = height))
+        layout(constraints.maxWidth, top.height + height) {
+            top.place(0, 0)
+            weeks.place(0, top.height)
         }
     }
 }

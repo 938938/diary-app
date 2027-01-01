@@ -1,6 +1,9 @@
 package com.localdiary.app.ui.home
 
 import android.os.Bundle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -12,7 +15,11 @@ import com.localdiary.app.data.DiaryStore
 import com.localdiary.app.data.DiaryTime
 import com.localdiary.app.data.Entry
 import com.localdiary.app.diaryApp
+import com.localdiary.app.ui.Notices
+import com.localdiary.app.ui.Routes
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +36,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -37,8 +45,12 @@ data class DayEntries(val date: LocalDate, val entries: List<Entry> = emptyList(
 
 /** 메인 화면. 다른 화면이 위에 열려 있어도 날짜가 바뀐 것을 알 수 있도록 Activity 범위에 둔다. */
 @OptIn(ExperimentalCoroutinesApi::class)
-class HomeViewModel(handle: SavedStateHandle, private val store: DiaryStore, private val time: DiaryTime) :
-    ViewModel() {
+class HomeViewModel(
+    handle: SavedStateHandle,
+    private val store: DiaryStore,
+    private val time: DiaryTime,
+    notices: Notices,
+) : ViewModel() {
     private val saved: Bundle? = handle[SAVED]
 
     private val _today = MutableStateFlow(time.today())
@@ -54,6 +66,12 @@ class HomeViewModel(handle: SavedStateHandle, private val store: DiaryStore, pri
     )
 
     val swipe = DaySwipe(selected.value)
+
+    val input = QuickInput(store, time, notices, viewModelScope, { selected.value }, saved?.getString(INPUT_UID))
+
+    /** 열어야 할 화면의 경로. 키보드가 다 내려간 뒤에 화면이 [onOpened]를 부르고 연다. */
+    var opening by mutableStateOf<String?>(null)
+        private set
 
     /** 화면이 가려질 때의 날짜. 다시 보일 때 오늘과 비교한다. */
     private var leftOn: LocalDate? = saved?.getString(LEFT_ON)?.let(LocalDate::parse)
@@ -78,7 +96,9 @@ class HomeViewModel(handle: SavedStateHandle, private val store: DiaryStore, pri
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
     /** 날짜별 일기 수. 옆으로 밀 때 바로 보이도록 앞뒤 달까지 읽는다. 읽지 못한 것은 [days]가 알린다. */
-    val counts: StateFlow<Map<LocalDate, Int>> = snapshotFlow { calendar.month }.flatMapLatest { month ->
+    val counts: StateFlow<Map<LocalDate, Int>> = combine(snapshotFlow { calendar.month }, visits) { month, _ ->
+        month
+    }.flatMapLatest { month ->
         store.watchCounts(month.minusMonths(1).atDay(1), month.plusMonths(1).atEndOfMonth()).catch { }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
@@ -89,12 +109,46 @@ class HomeViewModel(handle: SavedStateHandle, private val store: DiaryStore, pri
                 putString(MONTH, calendar.month.toString())
                 putBoolean(FOLDED, calendar.fold > 0.5f)
                 putString(LEFT_ON, leftOn?.toString())
+                putString(INPUT_UID, input.uid)
             }
         }
     }
 
-    /** 선택 날짜를 바꾸는 길은 여기 하나다. 달력은 그 달을, 아래쪽은 그날의 일기를 보여준다. */
+    /**
+     * 선택한 날짜를 바꾸거나 메인을 떠나는 길은 모두 여기를 거친다. 입력칸의 글을 쓰던 날짜의 일기로 저장하고, 성공하면 [next]를 한다.
+     * 실패하면 글과 날짜를 그대로 두고 `false`를 돌려준다. 글이 없으면 그 자리에서 [next]까지 끝낸다.
+     */
+    private suspend fun afterInput(next: () -> Unit): Boolean = input.settle(next)
+
+    private fun launchNow(block: suspend () -> Unit) {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { block() }
+    }
+
+    /** 이미 선택된 날짜면 달력만 그 달로 돌아오고 쓰던 글은 입력칸에 남는다. */
     fun select(date: LocalDate) {
+        if (date == selected.value) show(date) else launchNow { afterInput { show(date) } }
+    }
+
+    /** 옆으로 밀어 [date]로 간다. 저장하지 못해 날짜가 그대로면 `false`다. 부른 화면이 닫혀도 끝까지 한다. */
+    suspend fun turnTo(date: LocalDate): Boolean =
+        viewModelScope.async(start = CoroutineStart.UNDISPATCHED) { afterInput { show(date) } }.await()
+
+    /** 메인 위에 다른 화면을 연다. 이미 열고 있는 화면이 있으면 그것을 연다. 쓰기 화면으로 넘긴 글이 묻히지 않게 한다. */
+    fun open(route: String) = launchNow { afterInput { if (opening == null) opening = route } }
+
+    /** `[저장]`, 그리고 입력칸에 글이 있을 때의 뒤로 가기. 같은 날짜에 머문다. */
+    fun saveInput() = launchNow { afterInput { } }
+
+    /** `[넓게 쓰기]`. 저장하지 않고 쓰던 글 그대로 쓰기 화면으로 이어진다. */
+    fun widenInput() = launchNow { input.handOver { opening = Routes.continueNew(it.uid, it.date) } }
+
+    fun onOpened() {
+        opening = null
+        input.onLeft()
+    }
+
+    /** [afterInput]을 거친 뒤에만 부른다. 달력은 그 달을, 아래쪽은 그날의 일기를 보여준다. */
+    private fun show(date: LocalDate) {
         _selected.value = date
         calendar.moveTo(YearMonth.from(date))
         swipe.moveTo(date)
@@ -111,12 +165,16 @@ class HomeViewModel(handle: SavedStateHandle, private val store: DiaryStore, pri
 
     fun onHidden() {
         leftOn = time.today()
+        input.onHidden()
     }
+
+    override fun onCleared() = input.close()
 
     /** 다른 날 돌아왔으면 오늘을 선택한다(D4). 보고 있는 중에 자정이 지난 것은 [followToday]가 맡는다. */
     fun onShown() {
         _today.value = time.today()
-        if (leftOn.let { it != null && it != today.value }) select(today.value)
+        // 내일 날짜에 미리 쓰던 글도 저장한다. 날짜가 바뀐 뒤까지 입력칸에 남는 글은 없다.
+        if (leftOn.let { it != null && it != today.value }) launchNow { afterInput { show(today.value) } }
         leftOn = null
     }
 
@@ -136,9 +194,10 @@ class HomeViewModel(handle: SavedStateHandle, private val store: DiaryStore, pri
         private const val MONTH = "month"
         private const val FOLDED = "folded"
         private const val LEFT_ON = "left_on"
+        private const val INPUT_UID = "input_uid"
 
         val Factory = viewModelFactory {
-            initializer { HomeViewModel(createSavedStateHandle(), diaryApp.store, diaryApp.time) }
+            initializer { HomeViewModel(createSavedStateHandle(), diaryApp.store, diaryApp.time, diaryApp.notices) }
         }
     }
 }

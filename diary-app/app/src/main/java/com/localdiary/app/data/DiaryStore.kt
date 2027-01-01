@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
+import java.util.UUID
 
 enum class SaveResult {
     SAVED,
@@ -66,6 +67,8 @@ class DiaryStore(
      * [onDraftFailed]는 임시 저장이 실패한 것을 사용자에게 알려야 할 때 부른다.
      */
     suspend fun startWriting(uid: String, newDate: LocalDate?, onDraftFailed: () -> Unit): Writing? = lock.withLock {
+        // 입력칸이 넘긴 글이면 이제 새 화면이 맡는다.
+        open.removeAll { it.uid == uid }
         attempt(null) {
             val draft = drafts.find(uid)
             val original = entries.find(uid)
@@ -83,6 +86,18 @@ class DiaryStore(
             }
         }
     }
+
+    /** [date]의 새 일기를 빈 글로 시작한다. 처음 만드는 글이라 DB를 읽지 않으므로 첫 글자부터 바로 지킬 수 있다. */
+    fun startNew(date: LocalDate, onDraftFailed: () -> Unit): Writing =
+        Writing(
+            store = this,
+            uid = UUID.randomUUID().toString(),
+            date = date,
+            text = "",
+            originalDate = date,
+            originalText = "",
+            onDraftFailed = onDraftFailed,
+        ).also(open::add)
 
     /** 앱이 꺼지면서 남은 임시 글을 모두 일기로 저장한다. 실패한 임시 글은 지우지 않아 다음에 다시 시도한다. */
     suspend fun saveLeftovers(except: Set<String>): LeftoverResult = inOrder {

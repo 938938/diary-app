@@ -1,7 +1,5 @@
 package com.localdiary.app
 
-import android.view.ViewGroup
-import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher.Companion.keyIsDefined
@@ -14,22 +12,18 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.core.graphics.Insets
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 
 /**
  * 쓰기 화면을 나갈 때 키보드를 먼저 내리기(R24).
- * 테스트에는 실제 키보드가 없다. 키보드가 차지한 높이는 [keyboardHeight]로 알려 주고, 내리라고 했는지는 입력기에 온 요청으로 본다.
  */
 @RunWith(RobolectricTestRunner::class)
 class KeyboardTest : HomeScreenTest() {
@@ -207,6 +201,83 @@ class KeyboardTest : HomeScreenTest() {
     }
 
     @Test
+    fun `저장하거나 버리는 사이에 앱이 가려지고 시스템이 앱을 끝내도 끝난 글의 쓰기 화면이 되살아나지 않는다`() {
+        for (way in listOf("저장", "버리기")) {
+            val gate = CompletableDeferred<Unit>()
+            throughSystemKill(
+                before = {
+                    openNewEntry()
+                    editor.performTextInput("$way 누른 글")
+                    letDraftRun()
+                    if (way == "버리기") click("취소")
+                    waitForText(way)
+                    // 앞의 DB 작업이 늦어져, 화면 상태를 내보낸 뒤에 끝난다.
+                    app.store.inOrder { gate.await() }
+                    compose.onNodeWithText(way).performClick()
+                },
+                away = {
+                    gate.complete(Unit)
+                    await { app.store.inOrder {}.await() }
+                },
+            ) {
+                waitForHome()
+                assertEquals(way, if (way == "저장") 1 else 0, app.entryRows().count { it.content == "$way 누른 글" })
+                assertEquals(emptyList<String>(), app.draftTexts())
+            }
+        }
+    }
+
+    @Test
+    fun `고친 것을 저장하는 사이에 앱이 가려지고 시스템이 앱을 끝내면 읽기 화면이 나온다`() {
+        app.addEntry("2027-01-15", "원래 일기")
+        val gate = CompletableDeferred<Unit>()
+        throughSystemKill(
+            before = {
+                openEdit("원래 일기")
+                editor.performTextInput(" 고침")
+                app.store.inOrder { gate.await() }
+                click("저장")
+            },
+            away = {
+                gate.complete(Unit)
+                await { app.store.inOrder {}.await() }
+            },
+        ) {
+            waitForText("수정")
+            waitUntil { !hasEditor() }
+            waitForText("원래 일기 고침")
+            assertEquals(1, app.entryRows().size)
+        }
+    }
+
+    @Test
+    fun `저장하는 사이에 시스템이 앱을 끝냈지만 저장하지 못했으면 쓰던 글이 그대로 있다`() {
+        val gate = CompletableDeferred<Unit>()
+        throughSystemKill(
+            before = {
+                openNewEntry()
+                editor.performTextInput("저장되지 않은 글")
+                letDraftRun()
+                app.breakEntryWrites()
+                app.store.inOrder { gate.await() }
+                click("저장")
+            },
+            away = {
+                gate.complete(Unit)
+                await { app.store.inOrder {}.await() }
+                app.repairEntryWrites()
+            },
+        ) {
+            waitUntil { hasEditor() }
+            compose.waitForIdle()
+            assertEquals("저장되지 않은 글", editor.text())
+            click("저장")
+            waitForHome()
+            assertEquals(listOf("저장되지 않은 글"), app.entryRows().map { it.content })
+        }
+    }
+
+    @Test
     fun `자정을 넘겨 저장할 때 키보드를 기다려도 메인에 오늘이 보이지 않는다`() {
         app.addEntry("2027-01-16", "새 날의 일기")
         app.clock.set("2027-01-15T22:00")
@@ -240,32 +311,6 @@ class KeyboardTest : HomeScreenTest() {
             compose.onNodeWithText("버리기").performClick()
         },
     )
-
-    /** 키보드를 내리라고 할 때까지 장면을 넘긴다. */
-    private fun waitForHide(scenario: ActivityScenario<MainActivity>) {
-        var frames = 0
-        while (scenario.keyboardRequested()) {
-            assertTrue("키보드를 내리지 않는다", frames++ < 10)
-            nextFrame()
-        }
-    }
-
-    private fun ActivityScenario<MainActivity>.keyboardRequested(): Boolean {
-        var requested = false
-        onActivity { requested = shadowOf(it.getSystemService(InputMethodManager::class.java)).isSoftInputVisible }
-        return requested
-    }
-
-    private fun ActivityScenario<MainActivity>.keyboardHeight(height: Int) = onActivity { it.keyboardHeight(height) }
-
-    /** 키보드가 아래에서 [height]만큼 차지했다고 알린다. */
-    private fun MainActivity.keyboardHeight(height: Int) {
-        val insets = WindowInsetsCompat.Builder()
-            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, height))
-            .setVisible(WindowInsetsCompat.Type.ime(), height > 0)
-            .build()
-        ViewCompat.dispatchApplyWindowInsets(findViewById<ViewGroup>(android.R.id.content).getChildAt(0), insets)
-    }
 
     private fun hasEnabledEditor() = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
 

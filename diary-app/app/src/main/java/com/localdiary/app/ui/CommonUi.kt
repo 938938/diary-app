@@ -1,5 +1,6 @@
 package com.localdiary.app.ui
 
+import android.content.res.Resources
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -52,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.localdiary.app.R
+import com.localdiary.app.data.MAX_ENTRY_LENGTH
 import com.localdiary.app.ui.theme.LocalDisabledTextColor
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -69,10 +73,12 @@ fun DiaryScreen(
     snackbar: SnackbarHostState,
     topBar: @Composable () -> Unit = {},
     floatingButton: @Composable () -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(
         topBar = topBar,
+        bottomBar = bottomBar,
         snackbarHost = { NoticeHost(snackbar) },
         floatingActionButton = floatingButton,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -199,8 +205,20 @@ fun fullDate(date: LocalDate): String = date.format(R.string.date_full)
 
 /** 날짜나 시각을 strings.xml에 적은 [pattern] 모양의 글자로 바꾼다. */
 @Composable
-fun TemporalAccessor.format(@StringRes pattern: Int): String =
-    DateTimeFormatter.ofPattern(stringResource(pattern), Locale.KOREAN).format(this)
+fun TemporalAccessor.format(@StringRes pattern: Int): String = format(LocalResources.current, pattern)
+
+fun TemporalAccessor.format(resources: Resources, @StringRes pattern: Int): String =
+    DateTimeFormatter.ofPattern(resources.getString(pattern), Locale.KOREAN).format(this)
+
+/** 쓰기 화면과 바로 입력칸의 입력 제한. [locked]이면 아무것도 받지 않고, 너무 긴 입력은 잘라 넣지 않고 통째로 거부한다. */
+fun entryInputLimit(notices: Notices, locked: () -> Boolean) = InputTransformation {
+    if (locked()) {
+        revertAllChanges()
+    } else if (length > MAX_ENTRY_LENGTH && length > originalText.length) {
+        revertAllChanges()
+        notices.error(R.string.too_long)
+    }
+}
 
 /** 휴대폰 설정처럼 앱 밖에서 바뀌는 값. 화면이 다시 보일 때마다 새로 읽는다. */
 @Composable

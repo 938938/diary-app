@@ -19,6 +19,10 @@
     <!-- 메인 -->
     <string name="today">오늘</string>
     <string name="date_is_today">%1$s · 오늘</string>
+    <string name="write_here">여기에 바로 쓰기</string>
+    <string name="write_wide">넓게 쓰기</string>
+    <!-- 예: 1월 15일 일기로 저장했어요. -->
+    <string name="saved_on">%1$s 일기로 저장했어요.</string>
     <string name="empty_day">이 날 쓴 일기가 없어요.</string>
     <string name="write_today">오늘 일기 쓰기</string>
     <string name="write_on">%1$s 일기 쓰기</string>

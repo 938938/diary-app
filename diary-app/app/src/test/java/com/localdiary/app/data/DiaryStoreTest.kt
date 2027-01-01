@@ -433,6 +433,87 @@ class DiaryStoreTest {
         assertEquals(listOf("새 글"), settledDrafts(afterMillis = 5_000))
     }
 
+    @Test
+    fun `임시 저장이 실패하면 입력이 없어도 10초마다 다시 시도하고 안내는 늘지 않는다`() {
+        app.breakDraftWrites()
+        start("메모리에만 있는 글")
+        assertEquals(emptyList<String>(), settledDrafts(afterMillis = 500))
+        repeat(3) { assertEquals(emptyList<String>(), settledDrafts(afterMillis = 10_000)) }
+        assertEquals(1, draftFailures)
+
+        app.repairDraftWrites()
+        assertEquals("10초가 되기 전", emptyList<String>(), settledDrafts(afterMillis = 9_999))
+        assertEquals(listOf("메모리에만 있는 글"), settledDrafts(afterMillis = 1))
+        assertEquals(1, draftFailures)
+    }
+
+    @Test
+    fun `저장, 취소, 화면 닫기, 넘기기 뒤에는 임시 저장을 다시 시도하지 않는다`() {
+        for ((name, end) in mapOf<String, suspend (Writing) -> Unit>(
+            "저장" to { assertEquals(SaveResult.SAVED, it.save()) },
+            "취소" to { assertTrue(it.discard()) },
+            "화면 닫기" to { it.close() },
+        )) {
+            app.breakDraftWrites()
+            val writing = start(name)
+            settledDrafts(afterMillis = 500)
+            // 저장은 drafts에 쓰지 않으므로 임시 저장이 실패하는 중에도 된다.
+            await { end(writing) }
+            await { store.inOrder {}.await() }
+            app.repairDraftWrites()
+            repeat(3) { assertEquals(name, emptyList<String>(), settledDrafts(afterMillis = 10_000)) }
+        }
+        assertEquals(listOf("저장"), app.entryRows().map { it.content })
+    }
+
+    @Test
+    fun `차례를 기다리던 임시 저장이 실패한 뒤 일기로 저장되면 다시 시도하지 않는다`() {
+        app.breakDraftWrites()
+        val writing = start("일기")
+        await {
+            writing.saveDraftNow()
+            assertEquals(SaveResult.SAVED, writing.save())
+        }
+        app.repairDraftWrites()
+        assertEquals(emptyList<String>(), settledDrafts(afterMillis = 30_000))
+        assertEquals(listOf("일기"), app.entryRows().map { it.content })
+    }
+
+    // 다른 화면에 넘기기
+
+    @Test
+    fun `넘긴 글은 마지막 글자까지 임시 글로 남고 다음 화면이 열릴 때까지 열린 글로 친다`() {
+        val first = store.startNew(day) { draftFailures++ }
+        first.edit("넘길 글")
+        assertTrue(await { first.handOver() })
+        assertEquals(listOf("넘길 글"), app.draftTexts())
+        assertEquals(setOf(first.uid), store.openUids)
+        assertFalse("아직 일기로 저장하지 않는다", await { store.saveLeftovers(except = emptySet()) }.savedAny)
+
+        val second = open(first.uid, newDate = day)!!
+        assertEquals("넘길 글", second.text)
+        first.edit("늦게 온 글자")
+        first.saveDraftNow()
+        assertEquals(listOf("넘길 글"), settledDrafts(afterMillis = 5_000))
+        second.saveAndWait()
+        assertEquals(listOf("넘길 글"), app.entryRows().map { it.content })
+        assertEquals(emptySet<String>(), store.openUids)
+    }
+
+    @Test
+    fun `임시 글을 저장하지 못하면 넘기지 않고 이어 쓸 수 있다`() {
+        app.breakDraftWrites()
+        val writing = store.startNew(day) { draftFailures++ }
+        writing.edit("넘기지 못한 글")
+        assertFalse(await { writing.handOver() })
+        assertEquals("부른 쪽이 알린다", 0, draftFailures)
+        app.repairDraftWrites()
+        assertEquals(listOf("넘기지 못한 글"), settledDrafts(afterMillis = 10_000))
+        writing.edit("넘기지 못한 글 더")
+        assertEquals(SaveResult.SAVED, writing.saveAndWait())
+        assertEquals(listOf("넘기지 못한 글 더"), app.entryRows().map { it.content })
+    }
+
     // 남은 임시 글
 
     @Test

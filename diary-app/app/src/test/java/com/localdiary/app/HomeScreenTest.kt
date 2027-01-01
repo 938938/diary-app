@@ -1,5 +1,7 @@
 package com.localdiary.app
 
+import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -12,11 +14,15 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.robolectric.Shadows.shadowOf
 
 /** 세로로 든 폰의 화면을 위아래로 나눠 썼을 때의 크기. */
 const val HALF_SCREEN = "w384dp-h360dp"
@@ -107,5 +113,33 @@ abstract class HomeScreenTest : AppTest() {
         test()
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
+    }
+
+    // 키보드. 테스트에는 실제 키보드가 없다. 차지한 높이는 [keyboardHeight]로 알려 주고, 내리라고 했는지는 입력기에 온 요청으로 본다.
+
+    protected fun ActivityScenario<MainActivity>.keyboardRequested(): Boolean {
+        var requested = false
+        onActivity { requested = shadowOf(it.getSystemService(InputMethodManager::class.java)).isSoftInputVisible }
+        return requested
+    }
+
+    protected fun ActivityScenario<MainActivity>.keyboardHeight(height: Int) = onActivity { it.keyboardHeight(height) }
+
+    /** 키보드가 아래에서 [height]만큼 차지했다고 알린다. */
+    protected fun MainActivity.keyboardHeight(height: Int) {
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, height))
+            .setVisible(WindowInsetsCompat.Type.ime(), height > 0)
+            .build()
+        ViewCompat.dispatchApplyWindowInsets(findViewById<ViewGroup>(android.R.id.content).getChildAt(0), insets)
+    }
+
+    /** 키보드를 내리라고 할 때까지 장면을 넘긴다. */
+    protected fun waitForHide(scenario: ActivityScenario<MainActivity>) {
+        var frames = 0
+        while (scenario.keyboardRequested()) {
+            assertTrue("키보드를 내리지 않는다", frames++ < 10)
+            nextFrame()
+        }
     }
 }

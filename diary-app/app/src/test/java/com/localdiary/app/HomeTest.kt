@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -130,6 +131,21 @@ class HomeTest : HomeScreenTest() {
             app.repairReads("entries")
             clickDay("2027년 1월 15일")
             waitForText("오늘 일기")
+        }
+    }
+
+    @Test
+    fun `읽지 못했다가 곧바로 돌아오면 목록뿐 아니라 달력의 점도 돌아온다`() {
+        app.addEntry("2027-01-15", "오늘 일기")
+        app.breakReads("entries")
+        inApp { scenario ->
+            waitForText("일기를 불러오지 못했어요.")
+            scenario.pressHome()
+            app.repairReads("entries")
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            waitForText("오늘 일기")
+            waitUntil { spoken("2027년 1월 15일").endsWith("일기 1개") }
+            assertTrue(day("2027년 1월 15일").marks().dot)
         }
     }
 
@@ -955,7 +971,7 @@ class HomeTest : HomeScreenTest() {
             editor.performTextInput("전날 쓰던 글")
         },
         away = { app.clock.set("2027-01-16T07:00") },
-        again = true,
+        again = { hasEditor() },
     ) {
         waitUntil { hasEditor() }
         click("저장")

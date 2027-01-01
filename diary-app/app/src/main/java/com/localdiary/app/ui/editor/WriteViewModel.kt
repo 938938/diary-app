@@ -1,6 +1,5 @@
 package com.localdiary.app.ui.editor
 
-import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.SavedStateHandle
@@ -12,12 +11,12 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.localdiary.app.R
 import com.localdiary.app.data.DiaryStore
 import com.localdiary.app.data.DiaryTime
-import com.localdiary.app.data.MAX_ENTRY_LENGTH
 import com.localdiary.app.data.SaveResult
 import com.localdiary.app.data.Writing
 import com.localdiary.app.diaryApp
 import com.localdiary.app.ui.Notices
 import com.localdiary.app.ui.Routes
+import com.localdiary.app.ui.entryInputLimit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,15 +57,7 @@ class WriteViewModel(
     /** 저장한 결과. 화면을 닫을 때 알려 다음 화면에 나오게 한다. */
     private var farewell: Int? = null
 
-    /** 길이 제한을 넘기는 입력은 잘라 넣지 않고 통째로 거부한다. */
-    val inputLimit = InputTransformation {
-        if (_state.value.busy) {
-            revertAllChanges()
-        } else if (length > MAX_ENTRY_LENGTH && length > originalText.length) {
-            revertAllChanges()
-            notices.error(R.string.too_long)
-        }
-    }
+    val inputLimit = entryInputLimit(notices, locked = { _state.value.busy })
 
     init {
         val uid: String = checkNotNull(handle[Routes.UID])
@@ -74,9 +65,16 @@ class WriteViewModel(
     }
 
     private suspend fun load(uid: String) {
+        val wasFinishing = handle.remove<Boolean>(FINISHING) ?: false
         val started = store.startWriting(uid, newDate) { notices.error(R.string.draft_failed) }
         if (started == null) {
             notices.error(R.string.load_failed)
+            _state.update { it.copy(closed = true) }
+            return
+        }
+        if (wasFinishing && !started.isChanged) {
+            // 저장하거나 버리는 사이에 시스템이 앱을 끝냈고 그 일은 끝까지 갔다. 이미 끝난 글의 쓰기 화면을 다시 열지 않는다.
+            started.close()
             _state.update { it.copy(closed = true) }
             return
         }
@@ -158,8 +156,10 @@ class WriteViewModel(
             return
         }
         _state.update { it.copy(busy = true, askDiscard = false) }
+        handle[FINISHING] = true
         viewModelScope.launch {
             val done = block(writing)
+            if (!done) handle.remove<Boolean>(FINISHING)
             _state.update { if (done) it.copy(closed = true) else it.copy(busy = false) }
         }
     }
@@ -171,6 +171,9 @@ class WriteViewModel(
 
     companion object {
         private const val LEFT_ON = "left_on"
+
+        /** 저장하거나 버리기 시작했는지. 끝나기 전에 시스템이 앱을 끝내도 남는다. */
+        private const val FINISHING = "finishing"
 
         /** 쓰는 사이에 다른 날 돌아온 적이 있는지. 시스템이 앱을 끝내도 남는다. */
         private const val DAY_CHANGED = "day_changed"

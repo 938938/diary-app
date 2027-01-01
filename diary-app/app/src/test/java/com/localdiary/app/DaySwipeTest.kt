@@ -394,6 +394,29 @@ class DaySwipeTest : HomeScreenTest() {
     }
 
     @Test
+    fun `미는 도중에 앱이 가려졌다가 다음 날 돌아오면 오늘만 제자리에 보이고 밀던 것은 무시한다`() {
+        for (day in 14..17) app.addEntry("2027-01-$day", "${day}일의 일기")
+        for (released in listOf(false, true)) {
+            app.clock.set("2027-01-15T22:00")
+            inApp { scenario ->
+                waitForText("15일의 일기")
+                compose.mainClock.autoAdvance = false
+                list.performTouchInput { hold(-280f); if (released) up() }
+                compose.mainClock.advanceTimeBy(32)
+                assertEquals(2, titles().size)
+                scenario.returnAt("2027-01-17T07:00")
+                compose.mainClock.autoAdvance = true
+                compose.waitForIdle()
+                // 손을 늦게 떼어도 날짜가 더 바뀌지 않는다.
+                if (!released) compose.onNode(isRoot()).performTouchInput { moveBy(Offset(-40f, 0f)); up() }
+                assertDay("2027년 1월 17일", "1월 17일 (일) · 오늘", "오늘 일기 쓰기", "17일의 일기")
+                list.toPreviousDay()
+                assertDay("2027년 1월 16일", "1월 16일 (토)", "1월 16일 일기 쓰기", "16일의 일기")
+            }
+        }
+    }
+
+    @Test
     fun `멀리 있는 날짜를 누르거나 오늘을 누르면 사이의 날짜를 거치지 않는다`() {
         for (day in 5..15) app.addEntry("2027-01-%02d".format(day), "${day}일의 일기")
         inApp {
@@ -423,7 +446,7 @@ class DaySwipeTest : HomeScreenTest() {
     @Test
     fun `새로 고른 날짜의 일기를 읽기 전에는 옆 날짜를 먼저 읽었어도 앞의 일기를 치우지 않는다`() {
         for (day in 10..28) app.addEntry("2027-01-$day", "${day}일의 일기")
-        val viewModel = HomeViewModel(SavedStateHandle(), app.store, app.time)
+        val viewModel = HomeViewModel(SavedStateHandle(), app.store, app.time, app.notices)
         val scope = CoroutineScope(Dispatchers.Main.immediate)
         scope.launch {
             viewModel.days.filter { it.isNotEmpty() }.collect { days ->

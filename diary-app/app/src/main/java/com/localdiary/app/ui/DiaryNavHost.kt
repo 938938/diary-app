@@ -38,8 +38,11 @@ object Routes {
 
     fun edit(uid: String) = "write/$uid"
 
+    /** 입력칸에서 쓰던 새 일기를 이어 쓴다. */
+    fun continueNew(uid: String, date: LocalDate) = "write/$uid?$NEW_DATE=$date"
+
     /** 새 일기의 uid는 화면을 열기 전에 만든다. 화면이 되살아나도 같은 글을 찾을 수 있다. */
-    fun writeNew(date: LocalDate) = "write/${UUID.randomUUID()}?$NEW_DATE=$date"
+    fun writeNew(date: LocalDate) = continueNew(UUID.randomUUID().toString(), date)
 }
 
 @Composable
@@ -63,8 +66,7 @@ fun DiaryNavHost(notices: Notices) {
             HomeScreen(
                 viewModel = home,
                 snackbar = snackbar,
-                onWrite = { date -> nav.goFrom(here, Routes.writeNew(date)) },
-                onRead = { nav.goFrom(here, Routes.read(it)) },
+                onOpen = { route -> nav.goFrom(here, route) },
             )
         }
         composable(Routes.READ, listOf(uid)) { here ->
@@ -88,7 +90,7 @@ private fun ShowNotices(notices: Notices, snackbar: SnackbarHostState) {
     LaunchedEffect(notices, lifecycle, resources) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             notices.flow.collectLatest { notice ->
-                snackbar.showSnackbar(NoticeVisuals(resources.getString(notice.text), notice.isError))
+                snackbar.showSnackbar(NoticeVisuals(notice.text(resources), notice.isError))
             }
         }
     }
