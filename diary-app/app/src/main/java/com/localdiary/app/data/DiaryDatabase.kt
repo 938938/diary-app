@@ -61,6 +61,9 @@ data class Draft(
 /** 하루에 쓴 일기의 수. */
 data class DateCount(val date: LocalDate, val count: Int)
 
+/** 일기를 마지막으로 고친 시각. */
+data class EditTime(val uid: String, val updatedAt: Long)
+
 data class BlankEntry(val content: String, val trashDaysLeft: Int?)
 
 @Dao
@@ -107,6 +110,10 @@ interface EntryDao {
     /** 본문이 비어 보이는 일기. 빈 글인지는 [hasDiaryText]로 다시 판정한다. [blanks]는 앞뒤에서 떼어 볼 글자다. */
     @Query("SELECT content, trashDaysLeft FROM entries WHERE trim(content, :blanks) = ''")
     suspend fun maybeBlank(blanks: String): List<BlankEntry>
+
+    /** 백업하지 않은 일기를 고친 지 오래된 것부터. 휴지통의 일기는 뺀다. 본문은 [content]로 따로 읽는다. */
+    @Query("SELECT uid, updatedAt FROM entries WHERE trashDaysLeft IS NULL AND backedUp = 0 ORDER BY updatedAt ASC")
+    fun watchNotBackedUp(): Flow<List<EditTime>>
 
     /** 본문을 다시 쓰지 않고 휴지통과 백업 여부만 바꾼다. */
     @Query("UPDATE entries SET trashDaysLeft = :trashDaysLeft, backedUp = :backedUp WHERE id = :id")

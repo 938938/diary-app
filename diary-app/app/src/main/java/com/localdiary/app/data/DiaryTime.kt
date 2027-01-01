@@ -26,6 +26,16 @@ class DiaryTime(
     fun untilTomorrow(): Duration =
         Duration.between(clock.instant(), today().plusDays(1).atStartOfDay(zone()).toInstant())
 
+    /** [since]부터 [period]만큼 지났는지 바로 알리고, 지켜보는 동안 지나면 다시 알린다. [since]가 지금보다 뒤면 아직 지나지 않은 것이다. */
+    fun watchPassed(since: Long, period: Duration): Flow<Boolean> = flow {
+        while (true) {
+            val left = since - now() + period.toMillis()
+            emit(left <= 0)
+            if (left <= 0) break
+            delay(left)
+        }
+    }
+
     /** 오늘 날짜를 바로 알리고, 지켜보는 동안 자정마다 다시 알린다. */
     fun watchToday(): Flow<LocalDate> = flow {
         while (true) {

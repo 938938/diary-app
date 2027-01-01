@@ -1,13 +1,16 @@
 package com.localdiary.app.ui.home
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -54,6 +58,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.heading
@@ -102,6 +107,7 @@ fun HomeScreen(
     val days by viewModel.days.collectAsStateWithLifecycle()
     val shown = rememberShownDate(viewModel.swipe, days)
     val counts by viewModel.counts.collectAsStateWithLifecycle()
+    val needsBackup by viewModel.needsBackup.collectAsStateWithLifecycle()
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(viewModel, lifecycle) {
@@ -181,6 +187,7 @@ fun HomeScreen(
                         hideIfLow = input.typing,
                         // 자리가 모자라도 날짜 줄과 입력칸은 남긴다.
                         modifier = Modifier.weight(1f, fill = false).padding(horizontal = CALENDAR_SIDE),
+                        above = { if (needsBackup) BackupNotice(onClick = { viewModel.open(Routes.BACKUP) }) },
                     )
                     DayStrip(viewModel.swipe, shown, width, viewModel::turnTo) { DateTitle(it, today) }
                 }
@@ -305,6 +312,31 @@ private fun MonthTitle(calendar: CalendarState, month: YearMonth, onClick: () ->
             }
         },
     )
+}
+
+/** 오래 백업하지 않았다는 안내 한 줄(R16). 닫는 버튼은 없고 백업하면 사라진다. 글자가 커서 한 줄에 안 들어가면 "백업하기"가 아래로 내려간다. */
+@Composable
+private fun BackupNotice(onClick: () -> Unit) {
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = SIDE - CALENDAR_SIDE, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.Center,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.backup_overdue),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.backup_now), style = MaterialTheme.typography.bodyMedium)
+            Icon(painterResource(R.drawable.ic_next), contentDescription = null, Modifier.size(18.dp))
+        }
+    }
 }
 
 /** 예: 1월 15일 (금) · 오늘 */

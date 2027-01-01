@@ -22,6 +22,8 @@ import com.localdiary.app.diaryApp
 import com.localdiary.app.ui.Notices
 import com.localdiary.app.ui.Routes
 import com.localdiary.app.ui.entryInputLimit
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +32,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -67,20 +70,31 @@ class WriteViewModel(
     /** 새 일기의 날짜. 있던 일기를 고치는 중이면 비어 있다. */
     private val newDate: LocalDate? = handle.get<String>(Routes.NEW_DATE)?.let(LocalDate::parse)
 
+    /** 글 읽기. 화면이 먼저 닫혀도 끝까지 가야 넘겨받은 글을 저장하거나 놓아줄 수 있으므로 앱 범위에서 한다. */
+    private val loading: Deferred<Writing?> = store.scope.async {
+        store.startWriting(checkNotNull(handle[Routes.UID]), newDate) { notices.error(R.string.draft_failed) }
+    }
+
+    /** 글을 읽는 사이에 나가기를 눌렀다. 읽고 나서 저장하고 닫는다. */
+    private var leaving = false
+
+    /** 읽기가 너무 오래 걸려 화면을 먼저 닫았다. 글은 [saveLate]가 맡는다. */
+    private var leftEarly = false
+
     /** 저장한 결과. 화면을 닫을 때 알려 다음 화면에 나오게 한다. */
     private var farewell: Int? = null
 
     val inputLimit = entryInputLimit(notices, locked = { _state.value.busy })
 
     init {
-        val uid: String = checkNotNull(handle[Routes.UID])
-        viewModelScope.launch { load(uid) }
+        viewModelScope.launch { load() }
     }
 
-    private suspend fun load(uid: String) {
+    private suspend fun load() {
         val wasFinishing = handle.remove<Boolean>(FINISHING) ?: false
         val showDate = handle.remove<String>(SHOW_DATE)?.let(LocalDate::parse)
-        val started = store.startWriting(uid, newDate) { notices.error(R.string.draft_failed) }
+        val started = loading.await()
+        if (leftEarly) return
         if (started == null) {
             notices.error(R.string.load_failed)
             _state.update { it.copy(closed = true) }
@@ -95,6 +109,11 @@ class WriteViewModel(
         }
         writing = started
         val text = TextFieldState(started.text)
+        if (leaving) {
+            saveAndClose()
+            // 저장하지 못했을 때만 글을 보여준다. 먼저 보여주면 나가는 중에 키보드가 올라온다.
+            if (_state.first { it.closed || !it.busy }.closed) return
+        }
         _state.update { it.copy(editor = Editor(started.date, text)) }
         snapshotFlow { text.text.toString() }.collect(started::edit)
     }
@@ -126,8 +145,41 @@ class WriteViewModel(
     /** 날짜를 고르는 달력에 점을 찍을 날짜별 일기 수. 읽지 못하면 점만 없다. */
     fun watchCounts(month: YearMonth): Flow<Map<LocalDate, Int>> = store.watchCountsAround(month).catch { }
 
-    /** `[저장]`과 뒤로 가기. 저장하고 닫는다. */
-    fun saveAndClose() = finish { writing ->
+    /** `[저장]`과 뒤로 가기. 저장하고 닫는다. 아직 글을 읽는 중이면 읽은 뒤에 한다. */
+    fun saveAndClose() {
+        if (writing == null) leaveWhenLoaded() else saveLoaded()
+    }
+
+    /** 읽기가 끝나면 [load]가 이어서 저장한다. 너무 오래 걸리면 화면을 먼저 닫아 갇히지 않게 한다. */
+    private fun leaveWhenLoaded() {
+        if (leaving || _state.value.closed) return
+        leaving = true
+        handle[FINISHING] = true
+        viewModelScope.launch {
+            val loaded = withTimeoutOrNull(LOAD_WAIT_MILLIS) { loading.join() } != null
+            if (loaded || writing != null || _state.value.closed) return@launch
+            leftEarly = true
+            store.scope.launch { saveLate() }
+            _state.update { it.copy(closed = true) }
+        }
+    }
+
+    /** 화면을 닫은 뒤에 읽은 글을 저장한다. 사용자는 이미 다른 것을 보고 있으므로 날짜를 함께 알린다. */
+    private suspend fun saveLate() {
+        val late = loading.await()
+        when (late?.save()) {
+            null -> notices.error(R.string.load_failed)
+            SaveResult.SAVED -> notices.info(R.string.saved_on, late.date, time.today())
+            SaveResult.KEPT_ORIGINAL -> notices.info(R.string.kept_original)
+            SaveResult.UNCHANGED, SaveResult.EMPTY -> Unit
+            SaveResult.FAILED -> {
+                late.close()
+                notices.error(R.string.leftover_save_failed)
+            }
+        }
+    }
+
+    private fun saveLoaded() = finish { writing ->
         // 날짜를 옮겼거나, 쓰는 사이에 날짜가 바뀌어 메인은 오늘을 선택했다. 방금 쓴 일기가 사라진 것으로 오해하지 않게 한다(D25).
         val showDate = writing.date.takeIf { writing.isMoved || handle[DAY_CHANGED] ?: false }
         handle[SHOW_DATE] = showDate?.toString()
@@ -171,17 +223,19 @@ class WriteViewModel(
     }
 
     override fun onCleared() {
-        currentWriting()?.close()
+        val writing = currentWriting()
+        when {
+            writing != null -> writing.close()
+            // 읽는 사이에 화면이 사라졌다. 놓아주지 않으면 앱이 꺼질 때까지 쓰는 중인 글로 남아 일기가 되지 못하고 백업에서도 빠진다.
+            // 나가기를 눌렀으면 저장까지 한다.
+            !_state.value.closed -> store.scope.launch { if (leaving) saveLate() else loading.await()?.close() }
+        }
     }
 
     /** [block]이 `false`를 돌려주면 글을 그대로 둔 채 화면을 닫지 않는다. */
     private fun finish(block: suspend (Writing) -> Boolean) {
         if (_state.value.busy) return
-        val writing = currentWriting()
-        if (writing == null) {
-            _state.update { it.copy(closed = true) }
-            return
-        }
+        val writing = currentWriting() ?: return
         _state.update { it.copy(busy = true, askDiscard = false) }
         handle[FINISHING] = true
         viewModelScope.launch {
@@ -200,6 +254,9 @@ class WriteViewModel(
     }
 
     companion object {
+        /** 나가기를 누른 뒤 글을 읽는 것을 기다리는 가장 긴 시간. */
+        private const val LOAD_WAIT_MILLIS = 1_000L
+
         private const val LEFT_ON = "left_on"
 
         /** 저장하거나 버리기 시작했는지. 끝나기 전에 시스템이 앱을 끝내도 남는다. */

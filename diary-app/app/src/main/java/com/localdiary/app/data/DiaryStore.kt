@@ -9,6 +9,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -86,6 +87,14 @@ class DiaryStore(
         val trashed = blank.count { it.trashDaysLeft != null }
         EntryCount(entries = all.entries - (blank.size - trashed), trashed = all.trashed - trashed)
     }
+
+    /**
+     * 백업하지 않은 일기 가운데 가장 오래전에 고친 것의 `updatedAt`. 모두 백업했으면 `null`이다.
+     * 본문이 빈 일기는 백업에 넣지 않으므로 뺀다. 넣으면 백업해도 백업하라는 안내가 사라지지 않는다.
+     */
+    fun watchOldestNotBackedUp(): Flow<Long?> = entries.watchNotBackedUp().map { all ->
+        all.firstOrNull { entry -> entries.content(entry.uid)?.let(::hasDiaryText) ?: false }?.updatedAt
+    }.distinctUntilChanged()
 
     /** [query]가 본문에 있는 일기를 최근 날짜부터. [query]는 [searchQuery]를 거친 비어 있지 않은 글자다. */
     fun watchMatches(query: String): Flow<List<FoundEntry>> = entries.watchMatches(likePattern(query))

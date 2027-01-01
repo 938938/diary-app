@@ -31,11 +31,13 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.Duration
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -107,6 +109,16 @@ class HomeViewModel(
     }.flatMapLatest { month ->
         store.watchCountsAround(month).catch { }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /**
+     * 백업하지 않은 일기가 있는 채 30일이 지났는지(R16). 읽지 못하면 안내하지 않는다.
+     * 백업하고 돌아온 메인에 안내가 잠깐도 남지 않도록, 한 번 시작하면 계속 지켜본다.
+     */
+    val needsBackup: StateFlow<Boolean> = visits.flatMapLatest {
+        store.watchOldestNotBackedUp()
+            .flatMapLatest { oldest -> if (oldest == null) flowOf(false) else time.watchPassed(oldest, BACKUP_PERIOD) }
+            .catch { emit(false) }
+    }.stateIn(viewModelScope, SharingStarted.Lazily, false)
 
     init {
         handle.setSavedStateProvider(SAVED) {
@@ -194,6 +206,9 @@ class HomeViewModel(
 
     companion object {
         private const val NEARBY_DAYS = 2L
+
+        /** 백업하지 않은 일기를 이만큼 두면 안내한다(D26). */
+        private val BACKUP_PERIOD = Duration.ofDays(30)
         private const val SAVED = "home"
         private const val SELECTED = "selected"
         private const val MOVES = "moves"

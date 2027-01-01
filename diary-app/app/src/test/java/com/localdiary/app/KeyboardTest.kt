@@ -7,6 +7,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -116,6 +118,8 @@ class KeyboardTest : HomeScreenTest() {
         for (leave in listOf<() -> Unit>({ click("저장") }, { scenario.pressBack() })) {
             leave()
             waitForNotice("저장하지 못했어요. 폰의 저장 공간을 확인해 주세요.")
+            // 두 번째에는 앞의 안내가 남아 있어, 안내만 기다리면 저장이 끝나기 전에 넘어간다. 저장하는 동안에는 글을 받지 않는다.
+            waitUntil { compose.onAllNodes(hasText("저장") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
             compose.mainClock.advanceTimeBy(1_000)
             compose.waitForIdle()
             assertTrue(scenario.keyboardRequested())
