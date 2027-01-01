@@ -4,10 +4,12 @@ import android.app.Dialog
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher.Companion.keyIsDefined
@@ -22,7 +24,9 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
@@ -120,6 +124,27 @@ abstract class HomeScreenTest : AppTest() {
     protected fun nextFrame() {
         compose.mainClock.advanceTimeByFrame()
         await { app.store.inOrder {}.await() }
+    }
+
+    /** [done]이 될 때까지 한 장면씩 넘긴다. DB를 읽는 시간은 일정하지 않으므로 장면 수가 아니라 실제 시간으로 그만둔다. */
+    protected fun framesUntil(done: () -> Boolean) {
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (!done()) {
+            assertTrue("10초 안에 되지 않았다", System.nanoTime() < deadline)
+            // 시계를 멈춘 동안에는 상태가 바뀐 것이 화면에 저절로 전해지지 않을 때가 있다.
+            compose.runOnUiThread { Snapshot.sendApplyNotifications() }
+            nextFrame()
+            Thread.sleep(2)
+        }
+    }
+
+    /** 맨 윗줄에 `←`가 있는 두 화면이 바뀌는 중이라 둘 다 있다. */
+    protected fun bothShown() = compose.onAllNodesWithContentDescription("뒤로 가기").fetchSemanticsNodes().size == 2
+
+    /** 지금 보이는 [text]를 누르는 동작. 화면이 바뀌는 도중의 늦은 누름처럼 아무 때나 부를 수 있다. */
+    protected fun pressing(text: String): () -> Unit {
+        val action = compose.onNodeWithText(text).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        return { compose.runOnUiThread { action() } }
     }
 
     /** 시계를 멈추고 [test]를 실행한다. 움직이는 도중을 볼 때 쓴다. */

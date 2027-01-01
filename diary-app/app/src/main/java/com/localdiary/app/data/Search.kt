@@ -45,10 +45,11 @@ fun excerptOf(content: String, query: String): Excerpt {
     val matches = mutableListOf<IntRange>()
     val text = StringBuilder()
     if (!content.substring(0, start).isBlank()) text.append('…')
+    val head = text.length
     var copied = start
     var match = first
     while (match != null && match.first < end) {
-        text.appendSquashed(content, copied, match.first)
+        text.appendSquashed(content, copied, match.first, head)
         val from = text.length
         for (i in match) text.append(if (content[i].isWhitespace()) ' ' else content[i])
         matches += from..<text.length
@@ -57,7 +58,7 @@ fun excerptOf(content: String, query: String): Excerpt {
         end = maxOf(end, copied)
         match = finder.next(copied)
     }
-    text.appendSquashed(content, copied, end)
+    text.appendSquashed(content, copied, end, head)
     if (text.endsWith(' ') && matches.lastOrNull()?.last != text.lastIndex) text.setLength(text.lastIndex)
     if (!content.substring(end).isBlank()) text.append('…')
     return Excerpt(text.toString(), matches)
@@ -84,9 +85,10 @@ private fun stepForward(content: String, from: Int): Int {
     return at
 }
 
-private fun StringBuilder.appendSquashed(content: String, from: Int, to: Int) {
+/** 빈칸을 줄여 붙인다. 맨 앞의 빈칸은 뺀다. [head]는 생략했다고 앞에 붙인 표시의 길이다. */
+private fun StringBuilder.appendSquashed(content: String, from: Int, to: Int, head: Int) {
     for (i in from until to) {
-        if (!content[i].isWhitespace()) append(content[i]) else if (isNotEmpty() && last() != ' ' && last() != '…') append(' ')
+        if (!content[i].isWhitespace()) append(content[i]) else if (length > head && last() != ' ') append(' ')
     }
 }
 

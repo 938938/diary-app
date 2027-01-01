@@ -42,6 +42,9 @@ import java.time.YearMonth
 /** 하루의 일기. [failed]이면 일기를 읽지 못한 것이다. 일기가 없는 것과 구분한다. */
 data class DayEntries(val date: LocalDate, val entries: List<Entry> = emptyList(), val failed: Boolean = false)
 
+/** 열어야 할 화면. 같은 [route]라도 누를 때마다 다른 것이다. 같다고 보면 잇달아 눌렀을 때 뒤의 것이 처리되지 않고 남는다. */
+class Opening(val route: String)
+
 /** 메인 화면. 다른 화면이 위에 열려 있어도 날짜가 바뀐 것을 알 수 있도록 Activity 범위에 둔다. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(
@@ -72,8 +75,8 @@ class HomeViewModel(
 
     val input = QuickInput(store, time, notices, viewModelScope, { selected.value }, saved?.getString(INPUT_UID))
 
-    /** 열어야 할 화면의 경로. 키보드가 다 내려간 뒤에 화면이 [onOpened]를 부르고 연다. */
-    var opening by mutableStateOf<String?>(null)
+    /** 열어야 할 화면. 키보드가 다 내려간 뒤에 화면이 [onOpened]를 부르고 연다. */
+    var opening by mutableStateOf<Opening?>(null)
         private set
 
     /** 화면이 가려질 때의 날짜. 다시 보일 때 오늘과 비교한다. */
@@ -138,13 +141,13 @@ class HomeViewModel(
         viewModelScope.async(start = CoroutineStart.UNDISPATCHED) { afterInput { show(date) } }.await()
 
     /** 메인 위에 다른 화면을 연다. 이미 열고 있는 화면이 있으면 그것을 연다. 쓰기 화면으로 넘긴 글이 묻히지 않게 한다. */
-    fun open(route: String) = launchNow { afterInput { if (opening == null) opening = route } }
+    fun open(route: String) = launchNow { afterInput { if (opening == null) opening = Opening(route) } }
 
     /** `[저장]`, 그리고 입력칸에 글이 있을 때의 뒤로 가기. 같은 날짜에 머문다. */
     fun saveInput() = launchNow { afterInput { } }
 
     /** `[넓게 쓰기]`. 저장하지 않고 쓰던 글 그대로 쓰기 화면으로 이어진다. */
-    fun widenInput() = launchNow { input.handOver { opening = Routes.continueNew(it.uid, it.date) } }
+    fun widenInput() = launchNow { input.handOver { opening = Opening(Routes.continueNew(it.uid, it.date)) } }
 
     fun onOpened() {
         opening = null

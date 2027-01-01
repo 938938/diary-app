@@ -210,6 +210,21 @@ fun HideKeyboard(then: () -> Unit) {
     }
 }
 
+/** 올라와 있던 키보드가 다 내려갈 때마다 [then]을 부른다. */
+@Composable
+fun OnKeyboardHidden(then: () -> Unit) {
+    val insets = WindowInsets.ime
+    val density = LocalDensity.current
+    val done by rememberUpdatedState(then)
+    LaunchedEffect(insets, density) {
+        var wasShown = false
+        snapshotFlow { insets.getBottom(density) > 0 }.collect { shown ->
+            if (wasShown && !shown) done()
+            wasShown = shown
+        }
+    }
+}
+
 /** 보여줄 일기가 없을 때 화면 가운데에 적는 안내. */
 @Composable
 fun QuietMessage(text: String, modifier: Modifier = Modifier) {

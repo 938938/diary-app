@@ -213,11 +213,11 @@ fun HomeScreen(
 /** 열어야 할 화면이 있으면 키보드가 내려간 뒤에 연다. 키보드가 남은 채 열면 다음 화면이 흔들린다(R24). */
 @Composable
 private fun OpenWhenReady(viewModel: HomeViewModel, onOpen: (route: String) -> Unit) {
-    val route = viewModel.opening
-    if (route != null && !viewModel.input.closing) {
-        LaunchedEffect(route) {
+    val opening = viewModel.opening
+    if (opening != null && !viewModel.input.closing) {
+        LaunchedEffect(opening) {
             viewModel.onOpened()
-            onOpen(route)
+            onOpen(opening.route)
         }
     }
 }

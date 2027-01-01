@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -24,7 +23,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
@@ -42,6 +40,7 @@ import com.localdiary.app.R
 import com.localdiary.app.ui.DiaryTextButton
 import com.localdiary.app.ui.HideKeyboard
 import com.localdiary.app.ui.LoseTextDialog
+import com.localdiary.app.ui.OnKeyboardHidden
 import com.localdiary.app.ui.SIDE
 
 /** 입력칸은 글에 맞춰 이만큼까지 늘어난다. 더 길면 안에서 스크롤한다. */
@@ -145,15 +144,7 @@ fun InputEffects(input: QuickInput, onBack: () -> Unit) {
     }
 
     // 글이 없는 채 키보드가 내려가면 입력을 그만둔 것으로 본다. 다 내려간 뒤에 쓰기 버튼이 돌아온다.
-    val keyboard = WindowInsets.ime
-    val density = LocalDensity.current
-    LaunchedEffect(input, density) {
-        var wasShown = false
-        snapshotFlow { keyboard.getBottom(density) > 0 }.collect { shown ->
-            if (wasShown && !shown && input.canStop) focus.clearFocus()
-            wasShown = shown
-        }
-    }
+    OnKeyboardHidden { if (input.canStop) focus.clearFocus() }
 
     if (input.askDiscard) {
         LoseTextDialog(

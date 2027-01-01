@@ -6,7 +6,9 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.SavedStateHandle
 import com.localdiary.app.TestDiaryApp
 import com.localdiary.app.addEntry
+import com.localdiary.app.await
 import com.localdiary.app.passTime
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -37,7 +39,7 @@ class SearchViewModelTest {
         letReadsFinish()
         assertNull("앞의 입력부터 세지 않는다", viewModel.result.value)
         passTime(1)
-        letReadsFinish()
+        await { viewModel.result.first { it != null } }
         val found = viewModel.result.value as SearchResult.Found
         assertEquals("공원", found.query)
         assertEquals(1, found.entries.size)

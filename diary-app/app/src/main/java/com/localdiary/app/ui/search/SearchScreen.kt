@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -30,6 +31,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -53,6 +55,7 @@ import com.localdiary.app.ui.DiaryIconButton
 import com.localdiary.app.ui.DiaryScreen
 import com.localdiary.app.ui.EntryRow
 import com.localdiary.app.ui.HideKeyboard
+import com.localdiary.app.ui.OnKeyboardHidden
 import com.localdiary.app.ui.PREVIEW_LINES
 import com.localdiary.app.ui.QuietMessage
 import com.localdiary.app.ui.SIDE
@@ -62,6 +65,9 @@ import kotlinx.coroutines.delay
 
 /** 찾는 데 이보다 오래 걸리면 찾는 중이라고 알린다. */
 private const val SLOW_MILLIS = 1_000L
+
+/** 키보드를 내린 뒤에 할 일. 누를 때마다 다른 것이다. */
+private class Departure(val next: () -> Unit)
 
 /** 글자로 일기를 찾는 화면(설계 1.4). */
 @Composable
@@ -75,14 +81,17 @@ fun SearchScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.onShown() }
 
     // 키보드가 남은 채 다음 화면으로 가면 거기서 내려가면서 화면이 흔들린다(R24).
-    var leaving by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var leaving by remember { mutableStateOf<Departure?>(null) }
     fun leave(next: () -> Unit) {
-        if (leaving == null) leaving = next
+        if (leaving == null) leaving = Departure(next)
     }
-    leaving?.let { next ->
-        HideKeyboard {
-            leaving = null
-            next()
+    leaving?.let { departure ->
+        // 화면이 바뀌는 순간에 또 누르면 앞의 것을 비우자마자 다시 채워진다. 그때도 처음부터 다시 해야 비워진다.
+        key(departure) {
+            HideKeyboard {
+                leaving = null
+                departure.next()
+            }
         }
     }
     BackHandler { leave(onClose) }
@@ -119,6 +128,8 @@ private fun SearchBar(viewModel: SearchViewModel, enabled: Boolean, onBack: () -
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val startTyping = remember { typing }
     LaunchedEffect(Unit) { if (startTyping) focus.requestFocus() }
+    val focusManager = LocalFocusManager.current
+    OnKeyboardHidden { focusManager.clearFocus() }
 
     Column {
         TopBarRow {

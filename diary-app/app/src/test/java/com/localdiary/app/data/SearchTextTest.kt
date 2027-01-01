@@ -108,6 +108,15 @@ class SearchTextTest {
     }
 
     @Test
+    fun `일기에 쓴 말줄임표 뒤의 빈칸과 줄바꿈도 빈칸 하나로 남는다`() {
+        assertEquals("음… [공원]", show("음… 공원", "공원"))
+        assertEquals("음… [공원]… 끝", show("음…\n공원…\n\n끝", "공원"))
+        assertEquals("… [공원]", show("…\n공원", "공원"))
+        // 생략했다고 앞에 붙인 표시 뒤에는 빈칸을 두지 않는다.
+        assertEquals("…" + "나".repeat(10) + " [공원]", show("가".repeat(50) + "     " + "나".repeat(10) + " 공원", "공원"))
+    }
+
+    @Test
     fun `긴 글은 찾은 글자 주변만 남기고 생략한 쪽에만 생략 표시가 있다`() {
         val long = "가".repeat(99_998)
         val end = excerptOf(long + "공원", "공원")

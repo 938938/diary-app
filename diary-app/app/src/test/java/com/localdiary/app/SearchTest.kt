@@ -18,6 +18,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -215,7 +216,7 @@ class SearchTest : HomeScreenTest() {
             editor.performTextReplacement("바다")
             compose.waitForIdle()
             assertFalse("아직 찾지 않았다", exists("한강공원") || exists("1개 찾음"))
-            // 찾는 중인 검색어가 늦게 끝나도 지금 검색어의 결과로 나오지 않는다.
+            // 찾는 중에 검색어를 되돌려도 찾던 것이 되돌린 검색어의 결과로 나오지 않는다.
             passTime(SearchViewModel.SEARCH_IDLE_MILLIS)
             editor.performTextReplacement("공원")
             repeat(100) {
@@ -324,12 +325,7 @@ class SearchTest : HomeScreenTest() {
                     assertFalse(next, exists(next))
                     scenario.keyboardHeight(0)
                     // 읽기 화면은 열린 뒤에 일기를 읽는다.
-                    var frames = 0
-                    while (!exists(next) && frames++ < 60) {
-                        nextFrame()
-                        Thread.sleep(2)
-                    }
-                    assertTrue(next, exists(next))
+                    framesUntil { exists(next) }
                 }
                 if (next == "수정") {
                     waitUntil { !hasEditor() }
@@ -358,6 +354,55 @@ class SearchTest : HomeScreenTest() {
             assertTrue(exists("한강공원 둘"))
             scenario.pressBack()
             waitForText("2개 찾음")
+        }
+    }
+
+    @Test
+    fun `화면이 바뀌는 순간에 결과를 또 누르고 바로 돌아와도 검색 화면이 반응한다`() {
+        app.addEntry("2027-01-15", "한강공원")
+        inApp { scenario ->
+            searchFor("공원")
+            waitForText("1개 찾음")
+            val press = pressing("한강공원")
+            frameByFrame {
+                framesUntil {
+                    press()
+                    exists("수정")
+                }
+                assertTrue("검색 화면이 벌써 사라졌다", hasEditor())
+                compose.onAllNodesWithContentDescription("뒤로 가기").onLast().performClick()
+            }
+            waitUntil { hasEditor() && !exists("수정") }
+            click("한강공원")
+            waitForText("수정")
+            waitUntil { !hasEditor() }
+            scenario.pressBack()
+            waitUntil { hasEditor() && !exists("수정") }
+            scenario.pressBack()
+            waitForHome()
+        }
+    }
+
+    @Test
+    fun `결과를 연 직후에 뒤로 가도 한 번에 검색으로 돌아온다`() {
+        app.addEntry("2027-01-15", "한강공원")
+        inApp { scenario ->
+            searchFor("공원")
+            for (frames in listOf(0, 1, 2, 3, 5, 10, 20, 35)) {
+                waitForText("1개 찾음")
+                frameByFrame {
+                    compose.onNodeWithText("한강공원").performClick()
+                    framesUntil { bothShown() }
+                    repeat(frames) { nextFrame() }
+                    assertTrue("$frames: 검색 화면이 벌써 사라졌다", bothShown())
+                    scenario.pressBack()
+                }
+                compose.waitForIdle()
+                assertTrue("${frames}장면 뒤의 뒤로 가기가 듣지 않았다", hasEditor() && !exists("수정"))
+            }
+            // 돌아온 검색 화면의 뒤로 가기도 듣는다.
+            scenario.pressBack()
+            waitForHome()
         }
     }
 
@@ -483,6 +528,25 @@ class SearchTest : HomeScreenTest() {
         }
     }
 
+    @Test
+    fun `키보드만 내린 뒤 화면이 다시 만들어지면 키보드가 올라오지 않는다`() {
+        app.addEntry("2027-01-15", "한강공원")
+        inApp { scenario ->
+            searchFor("공원")
+            waitForText("1개 찾음")
+            scenario.keyboardHeight(300)
+            compose.waitForIdle()
+            editor.performImeAction()
+            scenario.keyboardHeight(0)
+            compose.waitForIdle()
+            scenario.recreate()
+            waitUntil { hasEditor() && exists("1개 찾음") }
+            compose.waitForIdle()
+            editor.assertIsNotFocused()
+            assertFalse(scenario.keyboardRequested())
+        }
+    }
+
     // 모양
 
     @Test
@@ -526,6 +590,7 @@ class SearchTest : HomeScreenTest() {
                     results.performScrollToIndex(index)
                     compose.waitForIdle()
                     for (row in rows()) {
+                        assertTrue(row.last(), query in row.last())
                         val layout = part(row.last()).layout()
                         assertTrue(layout.lineCount <= 3)
                         val end = row.last().indexOf(query) + query.length

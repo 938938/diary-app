@@ -302,6 +302,100 @@ class KeyboardTest : HomeScreenTest() {
         }
     }
 
+    @Test
+    fun `저장하고 나온 직후에 뒤로 가도 한 번에 읽기 화면을 나간다`() {
+        app.addEntry("2027-01-15", "일기")
+        inApp { scenario ->
+            for (frames in listOf(0, 1, 2, 3, 5, 10, 20, 35)) {
+                val before = app.entryRows().single().content
+                openEdit(before)
+                editor.performTextInput(" $frames")
+                frameByFrame {
+                    compose.onNodeWithText("저장").performClick()
+                    framesUntil { bothShown() }
+                    repeat(frames) { nextFrame() }
+                    assertTrue("$frames: 쓰기 화면이 벌써 사라졌다", bothShown())
+                    scenario.pressBack()
+                }
+                compose.waitForIdle()
+                assertTrue("${frames}장면 뒤의 뒤로 가기가 듣지 않았다", homeShown() && !exists("수정"))
+                waitForText("$before $frames")
+            }
+        }
+    }
+
+    @Test
+    fun `넓게 쓰기로 쓰기 화면이 열리는 중에 뒤로 가도 글이 저장된다`() {
+        for (frames in 0..12) inApp { scenario ->
+            waitForText("오늘 일기 쓰기")
+            waitUntil { hasEnabledEditor() }
+            compose.onNode(hasSetTextAction()).performTextInput("$frames 이어 쓸 글")
+            waitForText("넓게 쓰기")
+            frameByFrame {
+                compose.onNodeWithText("넓게 쓰기").performClick()
+                repeat(frames) { nextFrame() }
+                scenario.pressBack()
+            }
+            // 아주 일찍 누르면 쓰기 화면이 열린 채 남는다. 이때는 글이 그 화면에 있어야 한다.
+            waitUntil { app.entryRows().any { it.content == "$frames 이어 쓸 글" } || hasEditor() }
+            compose.waitForIdle()
+            if (hasEditor()) {
+                assertEquals("$frames 이어 쓸 글", editor.text())
+                scenario.pressBack()
+            }
+            waitForHome()
+            assertEquals(1, app.entryRows().count { it.content == "$frames 이어 쓸 글" })
+            assertEquals(emptyList<String>(), app.draftTexts())
+        }
+    }
+
+    @Test
+    fun `화면이 바뀌는 순간에 같은 일기를 또 눌러도 돌아온 메인이 그 일기를 저절로 다시 열지 않는다`() {
+        app.addEntry("2027-01-15", "한 번 열 일기")
+        inApp { scenario ->
+            waitForText("한 번 열 일기")
+            val press = pressing("한 번 열 일기")
+            frameByFrame {
+                framesUntil {
+                    press()
+                    exists("수정")
+                }
+            }
+            waitUntil { !homeShown() }
+            scenario.pressBack()
+            waitUntil { homeShown() && !exists("수정") }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.waitForIdle()
+            assertFalse(exists("수정"))
+            click("한 번 열 일기")
+            waitForText("수정")
+        }
+    }
+
+    @Test
+    fun `바로 쓴 글을 저장하며 키보드가 내려가는 내내 눌러도 입력칸을 다시 쓸 수 있다`() = inApp { scenario ->
+        waitUntil { hasEnabledEditor() }
+        compose.onNode(hasSetTextAction()).performTextInput("먼저 쓴 글")
+        waitForText("넓게 쓰기")
+        scenario.keyboardHeight(300)
+        val press = pressing("저장")
+        frameByFrame {
+            press()
+            waitForHide(scenario)
+            repeat(3) { press(); nextFrame() }
+            scenario.keyboardHeight(0)
+            framesUntil {
+                press()
+                homeShown()
+            }
+        }
+        compose.onNode(hasSetTextAction()).performTextInput("나중에 쓴 글")
+        click("저장")
+        waitUntil { app.entryRows().size == 2 && !exists("넓게 쓰기") }
+        assertEquals(listOf("먼저 쓴 글", "나중에 쓴 글"), app.entryRows().map { it.content })
+    }
+
     private val waysOut = mapOf<String, (ActivityScenario<MainActivity>) -> Unit>(
         "저장" to { compose.onNodeWithText("저장").performClick() },
         "뒤로 가기" to { it.pressBack() },
