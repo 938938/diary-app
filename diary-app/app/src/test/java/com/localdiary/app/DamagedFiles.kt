@@ -63,3 +63,42 @@ fun Context.damagePageFullOf(text: Char) {
     val start = (size until bytes.size step size).first { page -> (page until page + size).count { bytes[it] == text.code.toByte() } > size / 2 }
     diaryFile.writeBytes(bytes.also { it.fill('x'.code.toByte(), start, start + size) })
 }
+
+/** SQLite 파일의 한 페이지. [ids]는 표의 일기 페이지일 때 그 안에 든 행의 번호다. */
+class DbPage(val number: Int, val isLeaf: Boolean, val ids: List<Long>)
+
+/** [name] 표나 인덱스의 페이지를 앞에서부터. 긴 글이 넘쳐서 따로 놓인 페이지는 들어 있지 않다. */
+fun File.pagesOf(name: String): List<DbPage> {
+    val root = SQLiteDatabase.openDatabase(path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+        db.rawQuery("SELECT rootpage FROM sqlite_master WHERE name = ?", arrayOf(name)).use { it.moveToFirst(); it.getInt(0) }
+    }
+    val bytes = readBytes()
+    fun byte(at: Int) = bytes[at].toInt() and 0xFF
+    fun short(at: Int) = byte(at) shl 8 or byte(at + 1)
+    fun int(at: Int) = short(at) shl 16 or short(at + 2)
+    fun walk(page: Int): List<DbPage> {
+        val start = (page - 1) * PAGE_SIZE
+        val type = byte(start)
+        val cells = (0 until short(start + 3)).map { start + short(start + (if (type == 5 || type == 2) 12 else 8) + it * 2) }
+        return when (type) {
+            5, 2 -> listOf(DbPage(page, isLeaf = false, emptyList())) + (cells.map(::int) + int(start + 8)).flatMap(::walk)
+            13 -> listOf(DbPage(page, isLeaf = true, cells.map { varint(bytes, varint(bytes, it).second).first }))
+            10 -> listOf(DbPage(page, isLeaf = true, emptyList()))
+            else -> error("페이지 종류 $type")
+        }
+    }
+    return walk(root)
+}
+
+private fun varint(bytes: ByteArray, at: Int): Pair<Long, Int> {
+    var value = 0L
+    var i = at
+    while (bytes[i] < 0) value = value shl 7 or (bytes[i++].toLong() and 0x7F)
+    return (value shl 7 or bytes[i].toLong()) to i + 1
+}
+
+const val PAGE_SIZE = 4_096
+
+/** [page]번째 페이지를 쓰레기로 덮는다. 1부터 센다. */
+fun File.breakPage(page: Int, byte: Byte = 'x'.code.toByte()) =
+    writeBytes(readBytes().also { it.fill(byte, (page - 1) * PAGE_SIZE, page * PAGE_SIZE) })

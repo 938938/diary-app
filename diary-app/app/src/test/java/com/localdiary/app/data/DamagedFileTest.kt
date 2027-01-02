@@ -812,7 +812,8 @@ class DamagedFileTest {
         app.clock.advance(Duration.ofDays(3))
         val restored = UUID.randomUUID().toString()
         run {
-            await { store.saveLeftovers(emptySet()); store.ageTrash() }
+            // 옮긴 파일에서 일기를 다 꺼내기 전에는 날을 세지 않는다(F14).
+            await { store.saveLeftovers(emptySet()); Salvage(app, store, guard, app.time).start().join(); store.ageTrash() }
             val backup = listOf(BackupEntry(restored, day, "복구한 일기", 1, 1, false))
             assertEquals(MergeResult(added = 1), await { store.merge(backup) })
             val uid = write("지울 일기")

@@ -10,6 +10,7 @@ import com.localdiary.app.data.DeviceBackupFiles
 import com.localdiary.app.data.DiaryDatabase
 import com.localdiary.app.data.DiaryStore
 import com.localdiary.app.data.DiaryTime
+import com.localdiary.app.data.Salvage
 import com.localdiary.app.data.Settings
 import com.localdiary.app.ui.Notices
 import com.localdiary.app.ui.theme.ThemeChoice
@@ -26,8 +27,9 @@ open class DiaryApp : Application() {
     val theme by lazy { ThemeChoice(this, settings) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val store by lazy { DiaryStore(database, settings, time, damage, scope) }
+    open val salvage by lazy { Salvage(this, store, damage, time) }
     open val backupFiles: BackupFiles by lazy { DeviceBackupFiles(contentResolver) }
-    val backup by lazy { Backup(store, settings, backupFiles, time, scope) }
+    val backup by lazy { Backup(store, settings, backupFiles, time, scope, awaitSalvage = salvage::await) }
     val notices = Notices(damaged = { damage.found.value && damage.textsSafe })
 }
 

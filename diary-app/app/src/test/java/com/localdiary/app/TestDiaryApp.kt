@@ -4,6 +4,8 @@ import android.net.Uri
 import android.os.Looper
 import com.localdiary.app.data.BackupFiles
 import com.localdiary.app.data.DiaryTime
+import com.localdiary.app.data.Salvage
+import com.localdiary.app.data.SalvageStep
 import com.localdiary.app.data.SaveResult
 import com.localdiary.app.data.Settings
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +34,10 @@ class TestDiaryApp : DiaryApp() {
     var zone: ZoneId = SEOUL
     override val time = DiaryTime(clock) { zone }
     override val backupFiles = TestBackupFiles()
+
+    /** 망가진 파일에서 일기를 꺼내는 일의 단계마다 부른다. */
+    var onSalvage: suspend (SalvageStep) -> Unit = {}
+    override val salvage by lazy { Salvage(this, store, damage, time, onStep = { onSalvage(it) }) }
 
     override fun onTerminate() {
         database.close()

@@ -13,16 +13,30 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.localdiary.app.ui.DiaryNavHost
+import com.localdiary.app.ui.SIDE
 import com.localdiary.app.ui.theme.DarkBarScrim
 import com.localdiary.app.ui.theme.DiaryTheme
 import com.localdiary.app.ui.theme.LightBarScrim
@@ -64,9 +78,24 @@ class MainActivity : ComponentActivity() {
             DiaryTheme(dark) {
                 val ready by viewModel.ready.collectAsStateWithLifecycle()
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    if (ready) DiaryNavHost(viewModel, (application as DiaryApp).notices)
+                    if (ready) DiaryNavHost(viewModel, (application as DiaryApp).notices) else Waiting()
                 }
             }
+        }
+    }
+
+    /** 보통은 눈에 띄지 않을 만큼 짧아 아무것도 그리지 않는다. */
+    @Composable
+    private fun Waiting() {
+        val isSalvaging by viewModel.isSalvaging.collectAsStateWithLifecycle()
+        if (!isSalvaging) return
+        Box(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()), Alignment.Center) {
+            Text(
+                stringResource(R.string.salvage_waiting),
+                Modifier.padding(SIDE).semantics { liveRegion = LiveRegionMode.Polite },
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyLarge,
+            )
         }
     }
 

@@ -11,17 +11,17 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.localdiary.app.data.DamageGuard
+import com.localdiary.app.data.DamageNotice
 import com.localdiary.app.data.DiaryStore
 import com.localdiary.app.data.DiaryTime
 import com.localdiary.app.data.Entry
+import com.localdiary.app.data.Salvage
 import com.localdiary.app.data.ThemeMode
 import com.localdiary.app.diaryApp
 import com.localdiary.app.ui.Notices
 import com.localdiary.app.ui.Routes
 import com.localdiary.app.ui.theme.ThemeChoice
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
@@ -41,7 +41,6 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.LocalDate
 import java.time.YearMonth
@@ -58,7 +57,7 @@ class HomeViewModel(
     handle: SavedStateHandle,
     private val store: DiaryStore,
     private val time: DiaryTime,
-    private val damage: DamageGuard,
+    private val salvage: Salvage,
     private val theme: ThemeChoice,
     notices: Notices,
 ) : ViewModel() {
@@ -131,18 +130,15 @@ class HomeViewModel(
             .catch { emit(false) }
     }.stateIn(viewModelScope, SharingStarted.Lazily, false)
 
-    /** 손상된 일기 파일을 옮겼다는 안내. 사용자가 확인할 때까지 켤 때마다 보여준다. */
-    val fileMoved: StateFlow<Boolean> = damage.moved
+    /** 일기 파일이 망가졌다는 안내와 꺼내 온 일기의 수. 사용자가 확인할 때까지 켤 때마다 보여준다. */
+    val damageNotice: StateFlow<DamageNotice?> = salvage.notice
 
     val themeMode: StateFlow<ThemeMode> = theme.mode
 
     /** 메인을 떠나지 않으므로 입력칸의 글은 저장하지 않고 그대로 둔다. */
     fun chooseTheme(mode: ThemeMode) = theme.choose(mode)
 
-    /** 안내를 읽었다. */
-    fun onFileMovedRead() {
-        store.scope.launch { withContext(Dispatchers.IO) { damage.markRead() } }
-    }
+    fun onDamageNoticeRead(notice: DamageNotice) = salvage.dismiss(notice)
 
     init {
         handle.setSavedStateProvider(SAVED) {
@@ -297,7 +293,7 @@ class HomeViewModel(
                     createSavedStateHandle(),
                     diaryApp.store,
                     diaryApp.time,
-                    diaryApp.damage,
+                    diaryApp.salvage,
                     diaryApp.theme,
                     diaryApp.notices,
                 )

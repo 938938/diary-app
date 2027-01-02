@@ -16,6 +16,7 @@ import androidx.room.TypeConverters
 import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
+import java.io.File
 import java.time.LocalDate
 
 /** 지운 일기가 휴지통에 머무는 날 수. */
@@ -182,5 +183,18 @@ abstract class DiaryDatabase : RoomDatabase() {
             Room.databaseBuilder(context, DiaryDatabase::class.java, FILE_NAME)
                 .openHelperFactory(KeepDamagedFileFactory(guard))
                 .build()
+
+        /**
+         * [file]에 일기가 없는 DB를 만든다. 표를 만드는 순서가 [open]과 같아 표가 놓인 자리도 같다.
+         * 망가진 파일의 첫 페이지를 대신할 때 쓴다(설계 4.8). DB 버전을 올리면 버전 1의 빈 DB를 만들도록 고쳐야 한다.
+         */
+        fun createBlank(context: Context, file: File) {
+            val db = Room.databaseBuilder(context, DiaryDatabase::class.java, file.path).build()
+            try {
+                db.openHelper.writableDatabase
+            } finally {
+                db.close()
+            }
+        }
     }
 }

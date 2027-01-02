@@ -76,6 +76,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.localdiary.app.R
+import com.localdiary.app.data.DamageNotice
 import com.localdiary.app.data.Entry
 import com.localdiary.app.data.ThemeMode
 import com.localdiary.app.ui.DiaryIconButton
@@ -115,7 +116,7 @@ fun HomeScreen(
     val counts by viewModel.counts.collectAsStateWithLifecycle()
     val needsBackup by viewModel.needsBackup.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
-    val fileMoved by viewModel.fileMoved.collectAsStateWithLifecycle()
+    val damage by viewModel.damageNotice.collectAsStateWithLifecycle()
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(viewModel, lifecycle) {
@@ -126,11 +127,12 @@ fun HomeScreen(
     OpenWhenReady(viewModel, onOpen)
     InputEffects(input, onBack = viewModel::saveInput)
 
-    if (fileMoved && !isLeaving() && viewModel.opening == null) {
-        FileMovedDialog(
-            onRead = viewModel::onFileMovedRead,
+    damage?.takeIf { !isLeaving() && viewModel.opening == null }?.let { notice ->
+        DamageDialog(
+            notice,
+            onRead = { viewModel.onDamageNoticeRead(notice) },
             onBackup = {
-                viewModel.onFileMovedRead()
+                viewModel.onDamageNoticeRead(notice)
                 viewModel.open(Routes.BACKUP)
             },
         )
@@ -379,14 +381,14 @@ private fun BackupNotice(onClick: () -> Unit) {
     }
 }
 
-/** 손상된 일기 파일을 옮겼다는 안내. 놓치면 일기가 까닭 없이 사라진 것으로 보이므로 버튼을 눌러야만 닫힌다. */
+/** 일기 파일이 망가졌다는 안내와 꺼내 온 일기의 수. 놓치면 일기가 까닭 없이 사라진 것으로 보이므로 버튼을 눌러야만 닫힌다. */
 @Composable
-private fun FileMovedDialog(onRead: () -> Unit, onBackup: () -> Unit) {
+private fun DamageDialog(notice: DamageNotice, onRead: () -> Unit, onBackup: () -> Unit) {
     AlertDialog(
         onDismissRequest = { },
         text = {
             Text(
-                stringResource(R.string.damage_moved),
+                damageText(notice),
                 Modifier.verticalScroll(rememberScrollState()),
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.bodyLarge,
@@ -395,6 +397,29 @@ private fun FileMovedDialog(onRead: () -> Unit, onBackup: () -> Unit) {
         confirmButton = { Button(onClick = onBackup, elevation = null) { Text(stringResource(R.string.backup)) } },
         dismissButton = { DiaryTextButton(stringResource(R.string.confirm), onRead) },
     )
+}
+
+/** 필요한 말만 이어 붙인다. 모두 꺼냈다고는 하지 않는다(D38). */
+@Composable
+private fun damageText(notice: DamageNotice): String {
+    val result = when (notice) {
+        DamageNotice.Working -> return stringResource(R.string.salvage_working)
+        DamageNotice.NotNow -> return stringResource(R.string.salvage_not_now)
+        is DamageNotice.Done -> notice.result
+    }
+    if (result.isEmpty) return stringResource(R.string.damage_moved)
+    val found = when {
+        result.trashed == 0 -> stringResource(R.string.entry_count, result.entries)
+        result.entries == 0 -> stringResource(R.string.salvage_only_trash, result.trashed)
+        else -> stringResource(R.string.salvage_entries_and_trash, result.entries, result.trashed)
+    }
+    return listOfNotNull(
+        stringResource(R.string.salvage_done, found),
+        stringResource(if (result.isMissing) R.string.salvage_missing else R.string.salvage_look),
+        if (result.known > 0) stringResource(R.string.salvage_known, result.known) else null,
+        if (result.broken > 0) stringResource(R.string.salvage_broken, result.broken) else null,
+        stringResource(R.string.salvage_back_up),
+    ).joinToString(" ")
 }
 
 /** 예: 1월 15일 (금) · 오늘 */

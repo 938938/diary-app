@@ -87,6 +87,8 @@ class Backup(
     private val scope: CoroutineScope,
     /** 만드는 파일의 가장 큰 크기. 복구가 받는 [MAX_BACKUP_BYTES]를 넘으면 안 된다. */
     private val maxBytes: Long = MAX_BACKUP_BYTES,
+    /** 망가진 파일에서 일기를 꺼내는 일이 끝나기를 기다린다. 거의 빈 백업으로 예전 백업을 덮어쓰지 않게 한다. */
+    private val awaitSalvage: suspend () -> Unit = {},
 ) {
     private val _state = MutableStateFlow<BackupState>(BackupState.Idle)
     val state: StateFlow<BackupState> = _state.asStateFlow()
@@ -164,6 +166,7 @@ class Backup(
     }
 
     private suspend fun makeBackup(to: Uri): BackupState {
+        awaitSalvage()
         val exportedAt = time.now()
         val out = LimitedBytes(maxBytes)
         val writer = BackupWriter(out, exportedAt)

@@ -40,10 +40,10 @@ private const val MAX_DEPTH = 100
  * 받아들이는 시각. 1900년부터 9999년까지다.
  * 더 큰 `updatedAt`을 받으면 그 일기를 고칠 때 1을 더하다가 넘쳐서, 나중에 고친 글이 옛 글로 취급된다.
  */
-private val TIMES = -2_208_988_800_000L..253_402_300_799_999L
+internal val TIMES = -2_208_988_800_000L..253_402_300_799_999L
 
 /** 앱이 만드는 UUID의 모양. uid는 화면 경로에도 들어가므로 다른 모양을 받으면 그 일기를 열 때 앱이 멈춘다. */
-private val UID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+internal val UID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 private val INTEGER = Regex("-?(0|[1-9][0-9]*)")
 
