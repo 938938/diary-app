@@ -75,6 +75,13 @@ fun DiaryNavHost(main: MainViewModel, notices: Notices) {
         return main.writeTodayAsk != null || now?.id != here.id
     }
 
+    // 거짓이 되자마자 지워야 나중에 새로 연 검색과 섞이지 않는다.
+    LaunchedEffect(home.returnToSearch) { if (!home.returnToSearch) nav.clearBackStack(Routes.SEARCH) }
+    // 입력칸에 쓰는 중이면 입력칸의 뒤로 가기가 받아야 한다. 등록된 차례에만 기대지 않고 그동안 꺼 둔다.
+    BackHandler(enabled = home.returnToSearch && !home.input.active && nav.isHome(top.value)) {
+        if (nav.isHome(top.value)) home.backToSearch()
+    }
+
     val uid = navArgument(Routes.UID) { type = NavType.StringType }
     val newDate = navArgument(Routes.NEW_DATE) {
         type = NavType.StringType
@@ -86,7 +93,18 @@ fun DiaryNavHost(main: MainViewModel, notices: Notices) {
                 viewModel = home,
                 snackbar = snackbar,
                 isLeaving = { isLeaving(here) },
-                onOpen = { route -> nav.goFrom(here, route) },
+                onOpen = { opening ->
+                    if (nav.isOnTop(here)) {
+                        if (opening.route == Routes.SEARCH) {
+                            if (!opening.isReturn) nav.clearBackStack(Routes.SEARCH)
+                            home.forgetSearch()
+                        }
+                        nav.navigate(opening.route) {
+                            launchSingleTop = opening.isReturn
+                            restoreState = opening.isReturn
+                        }
+                    }
+                },
             )
         }
         composable(Routes.READ, listOf(uid)) { here ->
@@ -101,6 +119,11 @@ fun DiaryNavHost(main: MainViewModel, notices: Notices) {
             SearchScreen(
                 snackbar = snackbar,
                 onRead = { nav.goFrom(here, Routes.read(it)) },
+                onShowDate = { date ->
+                    home.showFromSearch(date) {
+                        nav.isOnTop(here) && nav.popBackStack(Routes.SEARCH, inclusive = true, saveState = true)
+                    }
+                },
                 onClose = { nav.close(here) },
             )
         }
@@ -123,7 +146,10 @@ fun DiaryNavHost(main: MainViewModel, notices: Notices) {
             WriteScreen(
                 snackbar = snackbar,
                 todayAsk = { main.writeTodayAsk.takeIf { top.value?.id == here.id } },
-                onStay = main::onWriteTodayAnswered,
+                onStay = { isSaveFailed ->
+                    if (!isSaveFailed) home.forgetSearch()
+                    main.onWriteTodayAnswered()
+                },
                 onShowDate = home::select,
                 onClose = { nav.close(here) },
             )
@@ -168,6 +194,10 @@ private fun ShowNotices(notices: Notices, snackbar: SnackbarHostState) {
 // 사라지는 중인 화면에서 한 번 더 눌러도 화면이 두 개 열리거나 두 개 닫히지 않게 한다.
 
 private fun NavHostController.isOnTop(here: NavBackStackEntry) = currentBackStackEntry?.id == here.id
+
+/** 메인이 맨 위인지. 지켜보는 값([watched])은 한 박자 늦으므로 다시 그릴 계기로만 쓴다. */
+private fun NavHostController.isHome(watched: NavBackStackEntry?) =
+    watched.let { currentBackStackEntry }?.destination?.route == Routes.HOME
 
 private fun NavHostController.goFrom(here: NavBackStackEntry, route: String) {
     if (isOnTop(here)) navigate(route)

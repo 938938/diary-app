@@ -802,6 +802,8 @@ R14~R18을 구체화하면서 정했다. 다른 의견이 있으면 번호로 �
 - `showFromSearch`는 날짜를 바꾸는 기존 길(`afterInput` → `show`)을 거친다. 그다음 달력을 펼치고(`calendar.jumpTo`), `returnToSearch`를 참으로 한다. 이미 선택된 날짜여도 `moves`를 늘려 첫 일기부터 보이게 한다.
 - `returnToSearch`는 `HomeViewModel`이 `SavedStateHandle`에 둔다. 돌아갈 검색이 있는지는 이 값 하나로 정한다. 거짓이 되면 `DiaryNavHost`가 `clearBackStack`을 부른다.
 - 거짓으로 바꾸는 곳: 검색 화면으로 돌아갈 때, 검색 버튼으로 새 검색을 열 때(지운 뒤 `restoreState` 없이 연다), `writeToday`, `onShown`에서 날짜가 바뀌어 오늘을 선택할 때. 뒤의 둘은 `afterInput`이 성공한 안에서 바꾼다. 저장하지 못해 그 자리에 머물면 기억도 그대로 둔다.
+- 오늘의 새 일기를 쓰던 중에 위젯을 누르면 화면이 그대로라 `writeToday`를 거치지 않는다. 이때도 거짓으로 바꾼다. 저장하지 못해 다른 글에 머문 경우는 그대로 둔다(F15에서 추가).
+- 만들면서 정한 것(F15): 메인의 뒤로 가기 처리는 `DiaryNavHost`에 둔다. 메인이 그려지기 전에 눌러도 앱이 닫히지 않는다. `showFromSearch`는 검색 화면을 닫는 데 성공한 뒤에 날짜를 바꾼다. 그사이 위젯을 누르면 날짜가 바뀌지 않는다.
 - 뒤로 가기 처리기는 메인이 맨 위이고 `returnToSearch`가 참일 때만 켠다. `InputEffects`보다 먼저 등록해 입력칸의 뒤로 가기(2.6)가 이기게 하고, 여기서도 `afterInput`을 거친다. 다른 화면을 여는 중(`opening`)이면 아무것도 하지 않는다.
 - `popBackStack`의 `saveState`와 `restoreState`가 사용하는 Navigation 버전에서 탭이 아닌 화면 하나에도 위와 같이 동작하는지 구현 전에 작은 테스트로 먼저 확인한다. 되지 않으면 메인을 두 개 쌓지 말고, 검색 상태를 Activity 범위에 보관하는 방법으로 바꾸고 보고한다.
 

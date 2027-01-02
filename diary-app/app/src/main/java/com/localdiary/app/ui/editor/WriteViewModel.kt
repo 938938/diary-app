@@ -177,6 +177,10 @@ class WriteViewModel(
         return _state.first { it.closed || it.editor != null && !it.busy }.closed
     }
 
+    /** 오늘의 새 일기가 아닌 글이 화면에 있는지. 위젯을 누른 뒤에도 그렇다면 저장하지 못해 머문 것이다. */
+    val hasOtherThanToday: Boolean
+        get() = _state.value.let { !it.closed && it.editor != null && (newDate == null || it.editor.date != time.today()) }
+
     /** 읽기가 끝나면 [load]가 이어서 저장한다. 너무 오래 걸리면 화면을 먼저 닫아 갇히지 않게 한다. */
     private fun leaveWhenLoaded() {
         if (leaving || _state.value.closed) return

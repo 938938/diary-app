@@ -1,11 +1,15 @@
 package com.localdiary.app.ui.search
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -13,9 +17,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,10 +37,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -42,6 +51,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -62,9 +72,13 @@ import com.localdiary.app.ui.SIDE
 import com.localdiary.app.ui.TopBarRow
 import com.localdiary.app.ui.fullDate
 import kotlinx.coroutines.delay
+import java.time.LocalDate
 
 /** 찾는 데 이보다 오래 걸리면 찾는 중이라고 알린다. */
 private const val SLOW_MILLIS = 1_000L
+
+private val CALENDAR_ICON = 20.dp
+private val TOUCH_SIZE = 48.dp
 
 /** 키보드를 내린 뒤에 할 일. 누를 때마다 다른 것이다. */
 private class Departure(val next: () -> Unit)
@@ -74,6 +88,7 @@ private class Departure(val next: () -> Unit)
 fun SearchScreen(
     snackbar: SnackbarHostState,
     onRead: (uid: String) -> Unit,
+    onShowDate: (LocalDate) -> Unit,
     onClose: () -> Unit,
     viewModel: SearchViewModel = viewModel(factory = SearchViewModel.Factory),
 ) {
@@ -112,7 +127,12 @@ fun SearchScreen(
                 shown is SearchResult.Found && shown.entries.isEmpty() -> NothingFound(query)
                 // 검색어가 바뀌면 목록이 사라졌다가 새로 생겨 첫 결과부터 보이고, 읽고 돌아오면 보던 자리에서 이어 본다.
                 shown is SearchResult.Found ->
-                    FoundList(shown, viewModel::onVisible, onRead = { uid -> leave { onRead(uid) } })
+                    FoundList(
+                        shown,
+                        viewModel::onVisible,
+                        onRead = { uid -> leave { onRead(uid) } },
+                        onShowDate = { date -> leave { onShowDate(date) } },
+                    )
             }
         }
     }
@@ -209,7 +229,12 @@ internal fun endsWithConsonant(word: String): Boolean? =
     word.lastOrNull()?.takeIf { it in '가'..'힣' }?.let { (it - '가') % 28 != 0 }
 
 @Composable
-private fun FoundList(found: SearchResult.Found, onVisible: (IntRange) -> Unit, onRead: (uid: String) -> Unit) {
+private fun FoundList(
+    found: SearchResult.Found,
+    onVisible: (IntRange) -> Unit,
+    onRead: (uid: String) -> Unit,
+    onShowDate: (LocalDate) -> Unit,
+) {
     val list = rememberLazyListState()
     LaunchedEffect(list) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.let { it.firstOrNull()?.index to it.lastOrNull()?.index } }
@@ -230,20 +255,30 @@ private fun FoundList(found: SearchResult.Found, onVisible: (IntRange) -> Unit, 
             )
         }
         itemsIndexed(found.entries, key = { _, entry -> entry.uid }) { index, entry ->
-            FoundRow(entry, found.excerpts[entry], line = index > 0, onRead)
+            FoundRow(entry, found.excerpts[entry], line = index > 0, onRead, onShowDate)
         }
     }
 }
 
 /** 날짜와 찾은 글자 주변의 글. 찾은 글자는 색을 구분하기 어려워도 알 수 있게 굵기도 다르게 한다. */
 @Composable
-private fun FoundRow(entry: FoundEntry, excerpt: Excerpt?, line: Boolean, onRead: (uid: String) -> Unit) {
+private fun FoundRow(
+    entry: FoundEntry,
+    excerpt: Excerpt?,
+    line: Boolean,
+    onRead: (uid: String) -> Unit,
+    onShowDate: (LocalDate) -> Unit,
+) {
     EntryRow(line, onClick = { onRead(entry.uid) }) {
-        Text(
-            fullDate(entry.date),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.titleSmall,
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                fullDate(entry.date),
+                Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            GoToDateButton(entry.date, onClick = { onShowDate(entry.date) })
+        }
         val mark = SpanStyle(color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
         Text(
             remember(excerpt, mark) {
@@ -257,6 +292,34 @@ private fun FoundRow(entry: FoundEntry, excerpt: Excerpt?, line: Boolean, onRead
             minLines = if (excerpt == null) PREVIEW_LINES else 1,
             maxLines = PREVIEW_LINES,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 메인에서 [date]를 보는 버튼. 누르는 자리는 위아래의 글과 여백에 겹치게 두고 높이를 차지하지 않아 결과가 길어지지 않는다. */
+@Composable
+private fun GoToDateButton(date: LocalDate, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .layout { measurable, _ ->
+                val touch = TOUCH_SIZE.roundToPx()
+                val button = measurable.measure(Constraints.fixed(touch, touch))
+                val width = CALENDAR_ICON.roundToPx()
+                layout(width, 0) { button.place((width - touch) / 2, -touch / 2) }
+            }
+            .clickable(
+                interactionSource = null,
+                indication = ripple(bounded = false, radius = TOUCH_SIZE / 2),
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_calendar),
+            contentDescription = stringResource(R.string.search_go_to_date, fullDate(date)),
+            modifier = Modifier.size(CALENDAR_ICON),
+            tint = MaterialTheme.colorScheme.outline,
         )
     }
 }

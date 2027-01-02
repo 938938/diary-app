@@ -49,8 +49,8 @@ import java.time.YearMonth
 /** 하루의 일기. [failed]이면 일기를 읽지 못한 것이다. 일기가 없는 것과 구분한다. */
 data class DayEntries(val date: LocalDate, val entries: List<Entry> = emptyList(), val failed: Boolean = false)
 
-/** 열어야 할 화면. 같은 [route]라도 누를 때마다 다른 것이다. 같다고 보면 잇달아 눌렀을 때 뒤의 것이 처리되지 않고 남는다. */
-class Opening(val route: String)
+/** 열어야 할 화면. 같은 [route]라도 누를 때마다 다른 것이다. 같다고 보면 잇달아 눌렀을 때 뒤의 것이 처리되지 않고 남는다. [isReturn]이면 보관한 화면을 그대로 되살린다. */
+class Opening(val route: String, val isReturn: Boolean = false)
 
 /** 메인 화면. 다른 화면이 위에 열려 있어도 날짜가 바뀐 것을 알 수 있도록 Activity 범위에 둔다. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -86,6 +86,10 @@ class HomeViewModel(
 
     /** 열어야 할 화면. 키보드가 다 내려간 뒤에 화면이 [onOpened]를 부르고 연다. */
     var opening by mutableStateOf<Opening?>(null)
+        private set
+
+    /** 검색 결과에서 날짜로 왔고, 뒤로 가면 그 검색으로 돌아간다(R31). 거짓이 되면 보관한 검색 화면을 지운다. */
+    var returnToSearch by mutableStateOf(saved?.getBoolean(RETURN_TO_SEARCH) ?: false)
         private set
 
     /** 화면이 가려질 때의 날짜. 다시 보일 때 오늘과 비교한다. */
@@ -149,6 +153,7 @@ class HomeViewModel(
                 putBoolean(FOLDED, calendar.fold > 0.5f)
                 putString(LEFT_ON, leftOn?.toString())
                 putString(INPUT_UID, input.uid)
+                putBoolean(RETURN_TO_SEARCH, returnToSearch)
             }
         }
     }
@@ -175,6 +180,30 @@ class HomeViewModel(
     /** 메인 위에 다른 화면을 연다. 이미 열고 있는 화면이 있으면 그것을 연다. 쓰기 화면으로 넘긴 글이 묻히지 않게 한다. */
     fun open(route: String) = launchNow { afterInput { if (opening == null) opening = Opening(route) } }
 
+    /** 검색 결과에서 [date]로 간다. [leave]는 검색 화면을 보관하고 닫는다. 이미 다른 화면으로 넘어갔으면 `false`이고 아무것도 하지 않는다. */
+    fun showFromSearch(date: LocalDate, leave: () -> Boolean) = launchNow {
+        afterInput {
+            if (leave()) {
+                // 이미 선택된 날짜여도 첫 일기부터 보여준다.
+                if (date == selected.value) moves++
+                show(date)
+                calendar.jumpTo(YearMonth.from(date))
+                returnToSearch = true
+            }
+        }
+    }
+
+    /** 검색에서 온 메인의 뒤로 가기. 보던 검색을 되살린다. */
+    fun backToSearch() = launchNow {
+        afterInput { if (returnToSearch && opening == null) opening = Opening(Routes.SEARCH, isReturn = true) }
+    }
+
+    /** 돌아갈 검색이 없어졌다. */
+    fun forgetSearch() {
+        returnToSearch = false
+        if (opening?.isReturn == true) opening = null
+    }
+
     /**
      * 위젯을 눌렀다. 입력칸의 글을 저장하고 오늘을 선택한 뒤 오늘의 새 일기를 연다. 저장하지 못하면 메인에 머문다.
      * 쓰기 화면으로 넘기는 글이 있으면 그 화면이 먼저 열려 글을 맡아야 하므로 [onAnswered]를 부르지 않고 그대로 둔다.
@@ -184,6 +213,7 @@ class HomeViewModel(
             if (opening == null || !input.handing) {
                 _today.value = time.today()
                 show(today.value)
+                forgetSearch()
                 opening = Opening(Routes.writeNew(today.value))
                 onAnswered()
             }
@@ -230,7 +260,14 @@ class HomeViewModel(
     fun onShown() {
         _today.value = time.today()
         // 내일 날짜에 미리 쓰던 글도 저장한다. 날짜가 바뀐 뒤까지 입력칸에 남는 글은 없다.
-        if (leftOn.let { it != null && it != today.value }) launchNow { afterInput { show(today.value) } }
+        if (leftOn.let { it != null && it != today.value }) {
+            launchNow {
+                afterInput {
+                    show(today.value)
+                    forgetSearch()
+                }
+            }
+        }
         leftOn = null
     }
 
@@ -252,6 +289,7 @@ class HomeViewModel(
         private const val FOLDED = "folded"
         private const val LEFT_ON = "left_on"
         private const val INPUT_UID = "input_uid"
+        private const val RETURN_TO_SEARCH = "return_to_search"
 
         val Factory = viewModelFactory {
             initializer {

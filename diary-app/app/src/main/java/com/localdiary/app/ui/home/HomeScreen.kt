@@ -104,7 +104,7 @@ fun HomeScreen(
     viewModel: HomeViewModel,
     snackbar: SnackbarHostState,
     isLeaving: () -> Boolean,
-    onOpen: (route: String) -> Unit,
+    onOpen: (Opening) -> Unit,
 ) {
     val calendar = viewModel.calendar
     val input = viewModel.input
@@ -241,12 +241,12 @@ fun HomeScreen(
 
 /** 열어야 할 화면이 있으면 키보드가 내려간 뒤에 연다. 키보드가 남은 채 열면 다음 화면이 흔들린다(R24). */
 @Composable
-private fun OpenWhenReady(viewModel: HomeViewModel, onOpen: (route: String) -> Unit) {
+private fun OpenWhenReady(viewModel: HomeViewModel, onOpen: (Opening) -> Unit) {
     val opening = viewModel.opening
     if (opening != null && !viewModel.input.closing) {
         LaunchedEffect(opening) {
             viewModel.onOpened()
-            onOpen(opening.route)
+            onOpen(opening)
         }
     }
 }

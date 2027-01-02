@@ -45,7 +45,7 @@ fun WriteScreen(
     snackbar: SnackbarHostState,
     /** 위젯을 눌렀다. 쓰던 글을 저장하고 닫거나 [onStay]를 부른다. */
     todayAsk: () -> Any?,
-    onStay: () -> Unit,
+    onStay: (isSaveFailed: Boolean) -> Unit,
     onShowDate: (LocalDate) -> Unit,
     onClose: () -> Unit,
     viewModel: WriteViewModel = viewModel(factory = WriteViewModel.Factory),
@@ -69,7 +69,7 @@ fun WriteScreen(
     if (ask != null) {
         LaunchedEffect(viewModel, ask) {
             choosingDate = false
-            if (!viewModel.makeWayForToday()) onStay()
+            if (!viewModel.makeWayForToday()) onStay(viewModel.hasOtherThanToday)
         }
     }
 

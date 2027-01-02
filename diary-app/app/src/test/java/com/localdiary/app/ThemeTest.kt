@@ -59,6 +59,7 @@ import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -412,6 +413,34 @@ class ThemeTest : HomeScreenTest() {
         closeDialog()
         assertEquals(emptyList<Row>(), app.entryRows())
         waitForText("1월 8일 (금)")
+        click("저장")
+        waitUntil { app.entryRows().isNotEmpty() }
+        assertEquals("2027-01-08" to "쓰던 글\n둘째 줄", app.entryRows().single().let { it.date to it.content })
+    }
+
+    /** 시스템은 안드로이드 12부터 덮어쓴 밤 설정을 새로 만든 화면에도 주지만 Robolectric은 휴대폰의 값을 준다. 그래도 고른 모드여야 한다. */
+    @Test
+    fun `글을 쓰고 창을 연 채 모드를 고른 뒤 화면이 다시 만들어져도 창과 고른 표시와 색과 글이 그대로다`() = inApp { scenario ->
+        clickDay("2027년 1월 8일")
+        waitUntil { compose.onAllNodes(hasSetTextAction() and hasAnyAncestor(hasScrollToIndexAction())).fetchSemanticsNodes().size == 1 }
+        quick.performTextInput("쓰던 글\n둘째 줄")
+        openDialog()
+        scenario.choose(DARK)
+        repeat(2) {
+            val before = scenario.activity()
+            scenario.recreate()
+            waitForText(FOLLOW)
+            assertNotSame(before, scenario.activity())
+            assertEquals(DARK, picked())
+            scenario.assertLooks(DarkColors)
+            assertEquals("쓰던 글\n둘째 줄", quick.text())
+            assertEquals(1, app.store.openUids.size)
+        }
+        // 다시 만들어진 창에서도 고를 수 있다.
+        scenario.choose(LIGHT)
+        closeDialog()
+        assertEquals("쓰던 글\n둘째 줄", quick.text())
+        assertEquals(emptyList<Row>(), app.entryRows())
         click("저장")
         waitUntil { app.entryRows().isNotEmpty() }
         assertEquals("2027-01-08" to "쓰던 글\n둘째 줄", app.entryRows().single().let { it.date to it.content })
