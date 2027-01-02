@@ -861,6 +861,44 @@ class WidgetTest : HomeScreenTest() {
         }
     }
 
+    @Test
+    fun `보내기 창이 떠 있을 때 누르면 오늘의 새 일기가 열리고 뒤로 가면 메인, 또 가면 닫힌다`() {
+        app.addEntry("2027-01-15", "일기")
+        // 창이 막 뜨는 중이거나 이미 앱을 가렸다.
+        for (covered in listOf(false, true)) inApp { scenario ->
+            clickDay("2027년 1월 8일")
+            openBackup()
+            waitUntil { compose.onNodeWithText("백업 파일 만들기").isEnabled() }
+            click("백업 파일 만들기")
+            scenario.choose()
+            click("다른 앱으로 보내기")
+            compose.waitForIdle()
+            scenario.onActivity { assertEquals(Intent.ACTION_CHOOSER, shadowOf(it).nextStartedActivity.action) }
+            val last = app.settings.lastBackupAt()
+
+            // 앱 아이콘을 눌러 메인이 하나 더 쌓이면 바로 닫힌다.
+            val stacked = Robolectric.buildActivity(MainActivity::class.java, icon())
+            shadowOf(stacked.get()).setIsTaskRoot(false)
+            stacked.create()
+            assertTrue(stacked.get().isFinishing)
+            stacked.destroy()
+
+            if (covered) scenario.pressWidget() else scenario.send()
+            waitForToday()
+            scenario.backToToday()
+            assertEquals(last, app.settings.lastBackupAt())
+            // 그 사이에 쓴 일기가 빠진 사본을 새 백업인 줄 알고 보내지 않게 한다.
+            openBackup()
+            waitUntil { compose.onNodeWithText("백업 파일 만들기").isEnabled() }
+            assertFalse(exists("다른 앱으로 보내기") || exists("일기 1개를 백업했어요."))
+            scenario.pressBack()
+            waitForHome()
+            scenario.pressBack()
+            scenario.onActivity { assertTrue("앱이 닫히지 않는다", it.isFinishing) }
+        }
+        assertEquals(listOf("2027-01-15" to "일기"), contents())
+    }
+
     // 앱 아이콘으로 다시 열기
 
     /** 홈 화면의 앱 아이콘이 보내는 인텐트. */

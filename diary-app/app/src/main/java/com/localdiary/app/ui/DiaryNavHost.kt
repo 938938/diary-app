@@ -172,7 +172,10 @@ private fun WriteTodayWhenAsked(main: MainViewModel, nav: NavHostController, top
         when (top.destination.route) {
             Routes.WRITE -> Unit
             Routes.HOME -> home.writeToday(onAnswered = main::onWriteTodayAnswered)
-            else -> nav.popBackStack(Routes.HOME, inclusive = false)
+            else -> {
+                if (top.destination.route == Routes.BACKUP) main.onBackupClosedByWidget()
+                nav.popBackStack(Routes.HOME, inclusive = false)
+            }
         }
     }
 }

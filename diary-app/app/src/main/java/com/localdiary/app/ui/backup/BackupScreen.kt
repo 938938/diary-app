@@ -1,7 +1,10 @@
 package com.localdiary.app.ui.backup
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Intent
 import android.content.res.Resources
+import android.net.Uri
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -61,8 +64,11 @@ import com.localdiary.app.ui.DiaryTopBar
 import com.localdiary.app.ui.SIDE
 import com.localdiary.app.ui.format
 import com.localdiary.app.ui.theme.LocalDisabledTextColor
+import java.io.File
 import java.time.Instant
 import java.time.ZonedDateTime
+
+private const val BACKUP_TYPE = "application/json"
 
 /** 일기를 파일로 내보내고 다시 가져오는 화면(설계 1.5). 파일의 위치는 폰의 파일 창에서 사용자가 고른다. */
 @Composable
@@ -78,12 +84,13 @@ fun BackupScreen(
     val resources = LocalResources.current
     val working = state is BackupState.Working
 
-    // 파일 창을 열고 있다. 이때 또 열거나 화면을 나가면, 파일을 골라도 받을 곳이 없어 빈 파일만 남는다.
+    // 파일 창이나 보내기 창을 열고 있다. 이때 또 열거나 화면을 나가면, 파일을 골라도 받을 곳이 없어 빈 파일만 남는다.
     var picking by remember { mutableStateOf(false) }
     // 결과 없이 돌아와도 풀린다. 화면의 것을 쓰면 화면이 나타나는 중에 눌렀을 때 파일 창이 뜨기도 전에 풀린다.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME, LocalActivity.current as LifecycleOwner) { picking = false }
+    val activity = LocalActivity.current!!
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME, activity as LifecycleOwner) { picking = false }
     // 파일 창을 보는 사이에 시스템이 앱을 끝내도, 되살아난 화면이 고른 파일을 받는다.
-    val create = rememberLauncherForActivityResult(CreateDocument("application/json")) { file ->
+    val create = rememberLauncherForActivityResult(CreateDocument(BACKUP_TYPE)) { file ->
         picking = false
         if (file != null) viewModel.backUp(file)
     }
@@ -98,6 +105,17 @@ fun BackupScreen(
             picking = true
         } catch (e: ActivityNotFoundException) {
             viewModel.tellNoPicker()
+        }
+    }
+    fun send(copy: File) {
+        if (picking || !isOnTop()) return
+        val uri = viewModel.uriOf(copy) ?: return
+        try {
+            // 어느 앱을 골랐는지 묻지 않는다. 골랐다고 보낸 것은 아니다(A30).
+            activity.startActivity(Intent.createChooser(sendRequest(uri), null))
+            picking = true
+        } catch (e: ActivityNotFoundException) {
+            viewModel.tellNoReceiver()
         }
     }
 
@@ -124,9 +142,11 @@ fun BackupScreen(
                 enabled = !working && (info as? BackupInfo.Loaded)?.count?.isEmpty == false,
                 onClick = { pick(create, now(viewModel).format(resources, R.string.backup_file_name)) },
             )
-            BackupStatus(state)
+            BackupStatus(state, onSend = ::send)
             Info(info, viewModel)
-            ImportButton(
+            OutlineButton(
+                stringResource(R.string.import_backup),
+                Modifier.padding(top = 20.dp),
                 enabled = !working,
                 // 파일 앱에 따라 .json이 다른 종류로 표시되어 고를 수 없게 되는 일이 있어 모두 보여준다.
                 onClick = { pick(open, arrayOf("*/*")) },
@@ -143,6 +163,13 @@ fun BackupScreen(
 private fun now(viewModel: BackupViewModel): ZonedDateTime =
     Instant.ofEpochMilli(viewModel.time.now()).atZone(viewModel.time.zone())
 
+/** [uri]의 읽기 권한만 준다. 권한은 `ClipData`에 든 주소에 붙고, 받는 앱은 대개 `EXTRA_STREAM`을 읽는다. */
+private fun sendRequest(uri: Uri): Intent = Intent(Intent.ACTION_SEND)
+    .setType(BACKUP_TYPE)
+    .putExtra(Intent.EXTRA_STREAM, uri)
+    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    .apply { clipData = ClipData(null, arrayOf(BACKUP_TYPE), ClipData.Item(uri)) }
+
 @Composable
 private fun MakeButton(enabled: Boolean, onClick: () -> Unit) {
     Button(
@@ -158,10 +185,10 @@ private fun MakeButton(enabled: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ImportButton(enabled: Boolean, onClick: () -> Unit) {
+private fun OutlineButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     OutlinedButton(
         onClick,
-        Modifier.fillMaxWidth().padding(top = 20.dp),
+        modifier.fillMaxWidth(),
         enabled = enabled,
         border = BorderStroke(
             1.dp,
@@ -171,7 +198,7 @@ private fun ImportButton(enabled: Boolean, onClick: () -> Unit) {
             contentColor = MaterialTheme.colorScheme.onSurface,
             disabledContentColor = LocalDisabledTextColor.current,
         ),
-    ) { Text(stringResource(R.string.import_backup)) }
+    ) { Text(text) }
 }
 
 /** 마지막 백업, 일기의 수, 암호로 잠기지 않는다는 안내. */
@@ -198,16 +225,25 @@ private fun Info(info: BackupInfo, viewModel: BackupViewModel) {
 }
 
 @Composable
-private fun BackupStatus(state: BackupState) {
+private fun BackupStatus(state: BackupState, onSend: (File) -> Unit) {
     when (state) {
         BackupState.Working(restoring = false) -> Progress(stringResource(R.string.backup_working))
-        is BackupState.BackedUp -> Outcome(
-            if (state.count.trashed == 0) {
-                stringResource(R.string.backup_done, state.count.entries)
+        is BackupState.BackedUp -> {
+            Outcome(
+                if (state.count.trashed == 0) {
+                    stringResource(R.string.backup_done, state.count.entries)
+                } else {
+                    stringResource(R.string.backup_done_with_trash, state.count.entries, state.count.trashed)
+                },
+            )
+            val copy = state.toShare
+            if (copy == null) {
+                Outcome(stringResource(R.string.share_not_ready), isError = true)
             } else {
-                stringResource(R.string.backup_done_with_trash, state.count.entries, state.count.trashed)
-            },
-        )
+                Quiet(stringResource(R.string.share_warning))
+                OutlineButton(stringResource(R.string.share), onClick = { onSend(copy) })
+            }
+        }
         is BackupState.BackupFailed -> Outcome(failureText(state.reason), isError = true)
         else -> Unit
     }

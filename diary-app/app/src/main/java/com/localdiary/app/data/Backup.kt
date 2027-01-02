@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.InputStream
 import java.io.OutputStream
@@ -63,7 +64,8 @@ sealed interface BackupState {
 
     data class Working(val restoring: Boolean) : BackupState
 
-    data class BackedUp(val count: EntryCount) : BackupState
+    /** [toShare]는 다른 앱으로 보낼 사본이다(R32). 만들지 못했으면 `null`이고, 그래도 백업은 성공이다. */
+    data class BackedUp(val count: EntryCount, val toShare: File?) : BackupState
 
     data class BackupFailed(val reason: BackupFailure) : BackupState
 
@@ -83,6 +85,7 @@ class Backup(
     private val store: DiaryStore,
     private val settings: Settings,
     private val files: BackupFiles,
+    private val copies: ShareCopies,
     private val time: DiaryTime,
     private val scope: CoroutineScope,
     /** 만드는 파일의 가장 큰 크기. 복구가 받는 [MAX_BACKUP_BYTES]를 넘으면 안 된다. */
@@ -145,6 +148,11 @@ class Backup(
         if (_state.value !is BackupState.Working) _state.value = BackupState.Idle
     }
 
+    /** 백업한 결과와 보낼 사본만 잊는다. 그 뒤에 쓴 일기가 빠진 사본을 새 백업인 줄 알고 보내지 않게 한다. 실패는 아직 못 봤을 수 있어 남긴다. */
+    fun forgetBackedUp() {
+        if (_state.value is BackupState.BackedUp) _state.value = BackupState.Idle
+    }
+
     /** 두 일이 겹치지 않게 한다. */
     private fun work(restoring: Boolean, onFailure: (Throwable) -> BackupState, block: suspend () -> BackupState) {
         if (_state.value is BackupState.Working) return
@@ -190,7 +198,8 @@ class Backup(
         store.markBackedUp(written.associate { it.uid to it.updatedAt })
         settings.recordLastBackup(exportedAt)
         val trashed = written.count { it.trashed }
-        return BackupState.BackedUp(EntryCount(written.size - trashed, trashed))
+        // 확인하고 기록하는 일을 모두 마친 뒤에 만든다. 여기서 실패해도 백업은 성공이다.
+        return BackupState.BackedUp(EntryCount(written.size - trashed, trashed), copies.make(bytes, exportedAt))
     }
 
     /** 문제가 있으면 어느 일기 때문인지 알 수 있게 던진다. */
@@ -229,7 +238,7 @@ private class LimitedBytes(private val limit: Long) : ByteArrayOutputStream() {
     }
 }
 
-private fun InputStream.hasExactly(expected: ByteArray): Boolean {
+internal fun InputStream.hasExactly(expected: ByteArray): Boolean {
     val buffer = ByteArray(64 * 1024)
     var position = 0
     while (true) {

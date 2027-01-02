@@ -74,7 +74,7 @@ class BackupTest {
         add(B, "가나다라\n".repeat(20_000), date = "1900-01-01", createdAt = -7, updatedAt = 8)
         add(C, "지운 일기 \u0000\u2028", date = "2100-12-31", trashDaysLeft = 3)
         val before = app.entryRows()
-        assertEquals(BackupState.BackedUp(EntryCount(2, 1)), backUp())
+        assertEquals(backedUp(EntryCount(2, 1)), backUp())
 
         clearEntries()
         assertEquals(BackupState.Restored(MergeResult(added = 3)), restore())
@@ -90,7 +90,7 @@ class BackupTest {
         app.addEntry("2027-01-15", "일기")
         for (text in listOf("\uFEFF", "\uFFFE", "\uFEFF\n", "\uFEFF\uFFFE\uFEFF \n\u3000")) {
             val result = write(text)
-            assertEquals(hex(text), BackupState.BackedUp(EntryCount(1, 0)), backUp())
+            assertEquals(hex(text), backedUp(EntryCount(1, 0)), backUp())
             assertEquals(hex(text), SaveResult.EMPTY, result)
             assertEquals(hex(text), 1, app.entryRows().size)
         }
@@ -154,7 +154,7 @@ class BackupTest {
         assertEquals(texts.map(::hex), contents())
         assertEquals(listOf(null, null, null), app.entryRows().map { it.trashDaysLeft })
         assertEquals(listOf(1L, 1L, 1L), app.entryRows().map { it.updatedAt })
-        assertEquals(BackupState.BackedUp(EntryCount(3, 0)), backUp())
+        assertEquals(backedUp(EntryCount(3, 0)), backUp())
     }
 
     @Test
@@ -189,7 +189,7 @@ class BackupTest {
         assertEquals(expected.keys, before.map { it.uid }.toSet())
         for (row in before) assertEquals(hex(expected.getValue(row.uid).take(50)), expected[row.uid], row.content)
 
-        assertEquals(BackupState.BackedUp(EntryCount(before.size, 0)), backUp())
+        assertEquals(backedUp(EntryCount(before.size, 0)), backUp())
         clearEntries()
         assertEquals(BackupState.Restored(MergeResult(added = before.size)), restore())
         assertEquals(before.associate { it.uid to it.identity() }, app.entryRows().associate { it.uid to it.identity() })
@@ -426,7 +426,7 @@ class BackupTest {
             assertTrue("$name: 고른 파일을 지우지 않는다", file in files.contents)
         }
         files.reset()
-        assertEquals(BackupState.BackedUp(EntryCount(1, 0)), backUp())
+        assertEquals(backedUp(EntryCount(1, 0)), backUp())
     }
 
     @Test
@@ -466,9 +466,9 @@ class BackupTest {
         val size = files.contents.getValue(file).size
         val limited = { limit: Int ->
             val scope = CoroutineScope(Dispatchers.Main.immediate)
-            val backup = Backup(app.store, app.settings, files, app.time, scope, maxBytes = limit.toLong())
+            val backup = Backup(app.store, app.settings, files, app.copies, app.time, scope, maxBytes = limit.toLong())
             backup.backUp(file)
-            await { backup.state.first { it !is BackupState.Working } }
+            await { backup.state.first { it !is BackupState.Working } }.withoutCopy()
         }
         files.write = { error("열면 안 된다") }
         val last = app.settings.lastBackupAt()
@@ -479,7 +479,7 @@ class BackupTest {
         assertEquals(size, files.contents.getValue(file).size)
         assertEquals(last, app.settings.lastBackupAt())
         files.reset()
-        assertEquals(BackupState.BackedUp(EntryCount(1, 0)), limited(size))
+        assertEquals(backedUp(EntryCount(1, 0)), limited(size))
     }
 
     @Test
@@ -492,7 +492,7 @@ class BackupTest {
         add(C, "일기")
         val before = app.entryRows()
         assertEquals(EntryCount(2, 1), await { app.store.watchCount().first() })
-        assertEquals(BackupState.BackedUp(EntryCount(2, 1)), backUp())
+        assertEquals(backedUp(EntryCount(2, 1)), backUp())
         assertEquals(before.map { it.identity() }, app.entryRows().map { it.identity() })
         clearEntries()
         assertEquals(BackupState.Restored(MergeResult(added = 3)), restore())
@@ -548,7 +548,7 @@ class BackupTest {
     fun `마지막 백업 시각을 기록하지 못해도 백업은 성공이다`() {
         add(A, "가")
         app.breakSettingsWrites()
-        assertEquals(BackupState.BackedUp(EntryCount(1, 0)), backUp())
+        assertEquals(backedUp(EntryCount(1, 0)), backUp())
         assertEquals(1, row(A).backedUp)
     }
 
@@ -570,7 +570,7 @@ class BackupTest {
         edit(edited) { it.edit("고친 글") }
         app.addEntry("2027-01-15", "새 일기")
         resume.countDown()
-        assertEquals(BackupState.BackedUp(EntryCount(2, 0)), finished())
+        assertEquals(backedUp(EntryCount(2, 0)), finished())
         assertEquals(
             mapOf("그대로 둘 일기" to 1, "고친 글" to 0, "새 일기" to 0),
             app.entryRows().associate { it.content to it.backedUp },
@@ -593,7 +593,7 @@ class BackupTest {
     @Test
     fun `앞에서 저장하지 못한 글은 백업할 때 다시 저장되어 함께 들어간다`() {
         draft(A, "쓰다 만 글")
-        assertEquals(BackupState.BackedUp(EntryCount(1, 0)), backUp())
+        assertEquals(backedUp(EntryCount(1, 0)), backUp())
         assertEquals("쓰다 만 글", row(A).content)
         assertEquals(1, row(A).backedUp)
         assertEquals(emptyList<String>(), app.draftTexts())
@@ -609,7 +609,7 @@ class BackupTest {
         draft(C, "새로 쓰다 만 글")
         draft(id(5), " \n ")
         app.breakEntryWrites()
-        assertEquals(BackupState.BackedUp(EntryCount(4, 0)), backUp())
+        assertEquals(backedUp(EntryCount(4, 0)), backUp())
         app.repairEntryWrites()
         assertEquals("원래 글", row(A).content)
         assertEquals(setOf("고치다 만 글\r\n둘째 줄", "지운 일기에 남은 글", "새로 쓰다 만 글"), app.draftTexts().toSet())
@@ -631,7 +631,7 @@ class BackupTest {
         val writing = await { app.store.startWriting(A, null) {} }!!
         writing.edit("고치는 중")
         writing.saveDraftNow()
-        assertEquals(BackupState.BackedUp(EntryCount(1, 0)), backUp())
+        assertEquals(backedUp(EntryCount(1, 0)), backUp())
         assertTrue("원래 글" in String(files.contents.getValue(file)))
         assertEquals(listOf("고치는 중"), app.draftTexts())
         await { writing.discard() }
@@ -681,7 +681,7 @@ class BackupTest {
         app.backup.dismiss()
         assertEquals(BackupState.Working(restoring = false), app.backup.state.value)
         gate.complete(Unit)
-        assertEquals(BackupState.BackedUp(EntryCount(1, 0)), finished())
+        assertEquals(backedUp(EntryCount(1, 0)), finished())
         assertEquals(setOf(file), files.contents.keys)
     }
 
@@ -705,7 +705,7 @@ class BackupTest {
         files.write = device::openWrite
         files.read = device::openRead
         add(A, "짧은 일기")
-        assertEquals(BackupState.BackedUp(EntryCount(1, 0)), backUp())
+        assertEquals(backedUp(EntryCount(1, 0)), backUp())
         assertEquals("wt", provider.modes.first())
         assertTrue(real.readText().endsWith("}"))
         assertTrue("${real.length()}", real.length() < 1_000)
@@ -760,7 +760,7 @@ class BackupTest {
         }
         val before = app.entryRows()
         val backup = measure("백업") { app.backup.backUp(file) }
-        assertEquals(BackupState.BackedUp(EntryCount(5_050, 0)), backup)
+        assertEquals(backedUp(EntryCount(5_050, 0)), backup)
         clearEntries()
         assertTrue(measure("검사") { app.backup.check(file) } is BackupState.Confirm)
         assertEquals(BackupState.Restored(MergeResult(added = 5_050)), measure("합치기") { app.backup.restore() })
@@ -786,7 +786,7 @@ class BackupTest {
         }
         println("$name: ${(System.nanoTime() - began) / 1_000_000}ms, 메인 스레드 최대 ${longest / 1_000_000}ms, 파일 ${files.contents[file]?.size}바이트")
         assertTrue("$name ${longest / 1_000_000}ms", longest < 500_000_000)
-        return app.backup.state.value
+        return app.backup.state.value.withoutCopy()
     }
 
     // 도구
@@ -813,7 +813,12 @@ class BackupTest {
         assertEquals(checked.count.entries + checked.count.trashed, added + updated + revived + unchanged)
     }
 
-    private fun finished(): BackupState = await { app.backup.state.first { it !is BackupState.Working } }
+    private fun finished(): BackupState = await { app.backup.state.first { it !is BackupState.Working } }.withoutCopy()
+
+    /** 보낼 사본은 [ShareCopiesTest]에서 본다. */
+    private fun BackupState.withoutCopy() = if (this is BackupState.BackedUp) copy(toShare = null) else this
+
+    private fun backedUp(count: EntryCount) = BackupState.BackedUp(count, toShare = null)
 
     private fun waitFor(condition: () -> Boolean) {
         val deadline = System.nanoTime() + 10_000_000_000

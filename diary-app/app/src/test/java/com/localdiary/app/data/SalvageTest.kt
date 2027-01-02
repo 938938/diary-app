@@ -867,7 +867,7 @@ class SalvageTest {
         open(onStep = { if (it == SalvageStep.MERGED) gate.await() }) {
             write("그 사이에 쓴 일기")
             salvage.start()
-            val backup = Backup(store, Settings(app), files, app.time, store.scope, awaitSalvage = salvage::await)
+            val backup = Backup(store, Settings(app), files, app.copies, app.time, store.scope, awaitSalvage = salvage::await)
             backup.backUp(to)
             waitUntil { saved(this).size > all.size }
             assertEquals(BackupState.Working(restoring = false), backup.state.value)

@@ -2,6 +2,7 @@ package com.localdiary.app.ui.home
 
 import android.os.Bundle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -79,6 +80,10 @@ class HomeViewModel(
 
     /** 선택한 날짜를 바꾼 횟수. 화면이 기억해 둔 목록의 자리가 지금 선택한 날짜를 보던 때의 것인지 가린다. */
     var moves = saved?.getInt(MOVES) ?: 0
+        private set
+
+    /** 같은 날짜를 첫 일기부터 다시 보여주라고 한 횟수. 화면에 남아 있는 목록은 [moves]를 견주지 않으므로 이것이 바뀌면 새로 만든다. */
+    var restarts by mutableIntStateOf(0)
         private set
 
     val input = QuickInput(store, time, notices, viewModelScope, { selected.value }, saved?.getString(INPUT_UID))
@@ -181,7 +186,10 @@ class HomeViewModel(
         afterInput {
             if (leave()) {
                 // 이미 선택된 날짜여도 첫 일기부터 보여준다.
-                if (date == selected.value) moves++
+                if (date == selected.value) {
+                    moves++
+                    restarts++
+                }
                 show(date)
                 calendar.jumpTo(YearMonth.from(date))
                 returnToSearch = true

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 다른 앱에 넘길 수 있는 폴더는 백업 파일의 사본을 두는 이곳 하나뿐이다(R32). 일기 DB와 설정 파일은 이 밖에 있어 주소를 만들 수 없다. -->
+<paths>
+    <cache-path
+        name="share"
+        path="share/" />
+</paths>

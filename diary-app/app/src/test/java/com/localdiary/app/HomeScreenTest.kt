@@ -110,7 +110,7 @@ abstract class HomeScreenTest : AppTest() {
     protected fun pullDown() = loadedList().performTouchInput { swipe(Offset(centerX, top + 10), Offset(centerX, top + 400), 400) }
 
     protected fun listOffset(): Float =
-        list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        loadedList().fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
 
     protected fun spoken(date: String): String =
         day(date).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)!!.single()

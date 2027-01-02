@@ -31,6 +31,17 @@
             </intent-filter>
         </activity>
 
+        <!-- 백업 파일의 사본을 다른 앱으로 보낼 때 그 파일 하나의 읽기 권한만 준다(R32). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.share"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/share_paths" />
+        </provider>
+
         <receiver
             android:name=".widget.WriteWidget"
             android:exported="false"

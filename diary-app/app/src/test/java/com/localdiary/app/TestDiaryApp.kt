@@ -2,12 +2,14 @@ package com.localdiary.app
 
 import android.net.Uri
 import android.os.Looper
+import androidx.core.content.FileProvider
 import com.localdiary.app.data.BackupFiles
 import com.localdiary.app.data.DiaryTime
 import com.localdiary.app.data.Salvage
 import com.localdiary.app.data.SalvageStep
 import com.localdiary.app.data.SaveResult
 import com.localdiary.app.data.Settings
+import com.localdiary.app.data.ShareCopies
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -38,6 +40,17 @@ class TestDiaryApp : DiaryApp() {
     /** 망가진 파일에서 일기를 꺼내는 일의 단계마다 부른다. */
     var onSalvage: suspend (SalvageStep) -> Unit = {}
     override val salvage by lazy { Salvage(this, store, damage, time, onStep = { onSalvage(it) }) }
+
+    /** 다른 앱으로 보낼 사본을 쓴다. 바꾸면 쓰다가 실패하는 폰을 흉내 낸다. */
+    var writeCopy: (File, ByteArray) -> Unit = File::writeBytes
+    override val copies by lazy { ShareCopies(this, time, ::backupFileName) { file, bytes -> writeCopy(file, bytes) } }
+
+    /** 실제 폰과 달리 모든 테스트가 한 프로세스에서 돌아, 앞선 테스트의 폴더를 기억한 것을 지운다. 그대로 두면 주소를 만들지 못한다. */
+    override fun onCreate() {
+        super.onCreate()
+        val cache = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
+        (cache.get(null) as MutableMap<*, *>).clear()
+    }
 
     override fun onTerminate() {
         database.close()

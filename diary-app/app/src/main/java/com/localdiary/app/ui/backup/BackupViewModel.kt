@@ -12,6 +12,7 @@ import com.localdiary.app.data.DiaryStore
 import com.localdiary.app.data.DiaryTime
 import com.localdiary.app.data.EntryCount
 import com.localdiary.app.data.Settings
+import com.localdiary.app.data.ShareCopies
 import com.localdiary.app.diaryApp
 import com.localdiary.app.ui.Notices
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import java.io.File
 
 sealed interface BackupInfo {
     data object Loading : BackupInfo
@@ -37,6 +39,7 @@ class BackupViewModel(
     store: DiaryStore,
     settings: Settings,
     val time: DiaryTime,
+    private val copies: ShareCopies,
     private val notices: Notices,
 ) : ViewModel() {
     val state: StateFlow<BackupState> = backup.state
@@ -59,10 +62,15 @@ class BackupViewModel(
 
     fun tellNoPicker() = notices.error(R.string.no_file_picker)
 
+    /** 다른 앱에 넘길 [copy]의 주소. 없어졌으면 알리고 `null`이다. */
+    fun uriOf(copy: File): Uri? = copies.uriOf(copy).also { if (it == null) notices.error(R.string.share_gone) }
+
+    fun tellNoReceiver() = notices.error(R.string.share_no_app)
+
     companion object {
         val Factory = viewModelFactory {
             initializer {
-                BackupViewModel(diaryApp.backup, diaryApp.store, diaryApp.settings, diaryApp.time, diaryApp.notices)
+                with(diaryApp) { BackupViewModel(backup, store, settings, time, copies, notices) }
             }
         }
     }

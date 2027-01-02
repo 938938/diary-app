@@ -93,7 +93,9 @@ class SearchReturnTest : HomeScreenTest() {
             assertEquals("그림은 글의 오른쪽 끝에 맞춘다", 364f, button.right.value - 14f, 1f)
             val pixels = goTo("2026년 12월 25일").captureToImage().toPixelMap()
             val drawn = (0 until pixels.width).flatMap { x -> (0 until 24).map { y -> pixels[x, y] } }.toSet()
-            assertTrue("그림의 색이 없다: $drawn", drawn.any { near(it, color) })
+            // 선 가장자리의 점은 바탕과 섞여 연하다. 비슷한 점이 있는지만 보면 더 진한 색으로 바뀐 것을 놓친다.
+            val strongest = if (color.red > 0.5f) drawn.maxBy { it.red } else drawn.minBy { it.red }
+            assertTrue("그림에서 가장 진한 점: $strongest", near(strongest, color))
         }
     }
 
@@ -179,6 +181,34 @@ class SearchReturnTest : HomeScreenTest() {
                 assertEquals("$place: $date", 0f, listOffset(), 0f)
                 scenario.backToResults("")
             }
+        }
+    }
+
+    /** 메인이 사라지는 중이면 목록이 화면에 남아 있어, 기억해 둔 자리를 버리는 것만으로는 첫 일기로 가지 않는다. */
+    @Test
+    fun `검색으로 돌아오는 전환이 끝나기 전에 같은 날짜를 다시 눌러도 첫 일기부터 보인다`() {
+        repeat(12) { app.addEntry("2026-12-25", "공원 ${it + 1}번") }
+        for (frames in listOf(2, 3, 5, 8, 12, 20, 60)) inApp { scenario ->
+            fun press() = compose.onAllNodes(hasContentDescription(GO, substring = true))[1].performClick()
+            searchFor("공원")
+            waitForText("12개 찾음")
+            press()
+            waitForHomeAt("2026년 12월 25일")
+            waitForText("공원 1번")
+            repeat(3) { pushUp() }
+            compose.waitForIdle()
+            assertTrue(listOffset() > 0f)
+            frameByFrame {
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+                framesUntil { compose.onAllNodes(hasContentDescription(GO, substring = true)).fetchSemanticsNodes().size > 1 }
+                repeat(frames) { nextFrame() }
+                press()
+                repeat(3) { nextFrame() }
+            }
+            waitForHomeAt("2026년 12월 25일")
+            assertSettled()
+            assertEquals("$frames", 0f, listOffset(), 0f)
+            waitForText("공원 1번")
         }
     }
 

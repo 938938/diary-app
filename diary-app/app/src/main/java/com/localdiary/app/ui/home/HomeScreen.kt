@@ -224,7 +224,7 @@ fun HomeScreen(
                     Modifier.fillMaxSize().padding(bottom = if (input.active) covered else 0.dp),
                 ) { date ->
                     days[date]?.let { day ->
-                        val list = rememberListState { viewModel.moves }
+                        val list = rememberListState(viewModel.restarts) { viewModel.moves }
                         SettleWhenStopped(calendar, list, weekHeight)
                         // 미는 동안 쓰던 글은 쓰던 날짜에만 보이고 옆 날짜에는 빈 입력칸이 보인다.
                         EntryList(
@@ -436,9 +436,11 @@ private fun DateTitle(date: LocalDate, today: LocalDate) {
 /**
  * 일기를 읽고 돌아오면 보던 자리에서 이어 보고, 그 사이에 선택한 날짜가 바뀌었으면 첫 일기부터 보여준다.
  * 화면은 날짜마다 자리를 기억해서, [moves]를 견주지 않으면 나중에 그 날짜를 다시 골랐을 때 예전 자리가 되살아난다.
+ * 화면에 남아 있는 목록은 [restarts]가 바뀌면 첫 일기로 돌아간다.
  */
 @Composable
-private fun rememberListState(moves: () -> Int): LazyListState = rememberSaveable(
+private fun rememberListState(restarts: Int, moves: () -> Int): LazyListState = rememberSaveable(
+    restarts,
     saver = Saver(
         save = { listOf(moves(), it.firstVisibleItemIndex, it.firstVisibleItemScrollOffset) },
         restore = { (savedAt, index, offset) -> if (savedAt == moves()) LazyListState(index, offset) else null },

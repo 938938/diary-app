@@ -7,10 +7,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.localdiary.app.data.Backup
 import com.localdiary.app.data.DamageGuard
 import com.localdiary.app.data.DiaryStore
 import com.localdiary.app.data.Salvage
+import com.localdiary.app.data.ShareCopies
 import com.localdiary.app.ui.Notices
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +26,8 @@ class MainViewModel(
     private val store: DiaryStore,
     private val damage: DamageGuard,
     private val salvage: Salvage,
+    private val copies: ShareCopies,
+    private val backup: Backup,
     private val notices: Notices,
 ) : ViewModel() {
     private val _ready = MutableStateFlow(false)
@@ -55,6 +60,8 @@ class MainViewModel(
     fun start(restoredUids: Set<String>) {
         if (started) return
         started = true
+        // 첫 화면은 기다리지 않는다. 받는 앱이 프로세스만 깨웠을 때는 하지 않도록 DiaryApp이 아니라 여기서 한다.
+        viewModelScope.launch(Dispatchers.IO) { copies.removeOld() }
         viewModelScope.launch {
             val result = store.saveLeftovers(except = restoredUids)
             if (result.failedAny) {
@@ -87,7 +94,12 @@ class MainViewModel(
         viewModelScope.launch { store.ageTrash() }
     }
 
+    /** 위젯을 눌러 백업 화면이 닫힌다. */
+    fun onBackupClosedByWidget() = backup.forgetBackedUp()
+
     companion object {
-        val Factory = viewModelFactory { initializer { MainViewModel(diaryApp.store, diaryApp.damage, diaryApp.salvage, diaryApp.notices) } }
+        val Factory = viewModelFactory {
+            initializer { with(diaryApp) { MainViewModel(store, damage, salvage, copies, backup, notices) } }
+        }
     }
 }
