@@ -42,6 +42,7 @@ import com.localdiary.app.ui.HideKeyboard
 import com.localdiary.app.ui.LoseTextDialog
 import com.localdiary.app.ui.OnKeyboardHidden
 import com.localdiary.app.ui.SIDE
+import com.localdiary.app.ui.theme.LocalHintColor
 
 /** 입력칸은 글에 맞춰 이만큼까지 늘어난다. 더 길면 안에서 스크롤한다. */
 private const val MAX_LINES = 8
@@ -103,7 +104,7 @@ private fun InputField(input: QuickInput, modifier: Modifier) {
 private fun Hint() {
     Text(
         stringResource(R.string.write_here),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = LocalHintColor.current,
         maxLines = 1,
         style = MaterialTheme.typography.bodyLarge,
     )

@@ -1,38 +1,42 @@
 package com.localdiary.app
 
-import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import com.localdiary.app.ui.DiaryNavHost
+import com.localdiary.app.ui.theme.DarkBarScrim
 import com.localdiary.app.ui.theme.DiaryTheme
-import com.localdiary.app.ui.theme.ThemeChoice
+import com.localdiary.app.ui.theme.LightBarScrim
+import com.localdiary.app.ui.theme.diaryColors
+import com.localdiary.app.ui.theme.isDark
 import com.localdiary.app.widget.WriteWidget
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels { MainViewModel.Factory }
 
     private val themeChoice get() = (applicationContext as DiaryApp).theme
 
-    /** 고른 화면 모드를 이 화면의 모든 자원에 입힌다. 첫 화면을 그리기 전이라 반대 모드가 보이지 않는다. */
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(newBase)
-        (newBase.applicationContext as DiaryApp).theme.override()?.let(::applyOverrideConfiguration)
-    }
+    /** 창에 딸린 것이 지금 따르는 모드. 처음 맞추기 전에는 `null`이다. */
+    private var windowIsDark: Boolean? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,9 +45,9 @@ class MainActivity : ComponentActivity() {
             return
         }
         themeChoice.tellSystem()
-        recreateWhenThemeChanges()
-        // 상태 표시줄과 내비게이션 막대의 아이콘 색도 밝은·어두운 모드에 맞춰 준다.
-        enableEdgeToEdge()
+        // 첫 장면을 그리기 전에 맞춰야 반대 모드가 번쩍이지 않는다.
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        matchWindow(themeChoice.mode.value.isDark(phoneIsDark = night == Configuration.UI_MODE_NIGHT_YES))
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
             // 안드로이드 8은 화면을 다시 만들면 첫 입력칸을 저절로 선택해 키보드를 올리고 달력을 줄인다. 그 선택을 입력칸 밖에서 받는다.
             findViewById<View>(android.R.id.content).isFocusableInTouchMode = true
@@ -53,7 +57,11 @@ class MainActivity : ComponentActivity() {
         val isNew = savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
         if (isNew) receive(intent)
         setContent {
-            DiaryTheme {
+            val mode by themeChoice.mode.collectAsStateWithLifecycle()
+            val dark = mode.isDark(phoneIsDark = isSystemInDarkTheme())
+            // 화면의 색과 같은 장면에서 바뀐다.
+            SideEffect { matchWindow(dark) }
+            DiaryTheme(dark) {
                 val ready by viewModel.ready.collectAsStateWithLifecycle()
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     if (ready) DiaryNavHost(viewModel, (application as DiaryApp).notices)
@@ -72,14 +80,21 @@ class MainActivity : ComponentActivity() {
         intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
         intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0
 
-    /** 안드로이드 12부터는 시스템이 모드를 바꾸며 화면을 다시 만든다([ThemeChoice.tellSystem]). 그 아래에서는 직접 한다. */
-    private fun recreateWhenThemeChanges() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return
-        val shown = themeChoice.mode.value
-        lifecycleScope.launch {
-            themeChoice.mode.first { it != shown }
-            recreate()
-        }
+    /**
+     * Compose 밖에 있는 것을 [dark]에 맞춘다: 키보드가 오르내릴 때 뒤에 비치는 창 배경, 상태 표시줄과 내비게이션 막대의 아이콘,
+     * 글자를 길게 누르면 시스템이 띄우는 메뉴의 색.
+     */
+    private fun matchWindow(dark: Boolean) {
+        if (windowIsDark == dark) return
+        windowIsDark = dark
+        setTheme(if (dark) R.style.Theme_Diary_Dark else R.style.Theme_Diary_Light)
+        window.setBackgroundDrawable(diaryColors(dark).background.toArgb().toDrawable())
+        // 처음 넘긴 것이 남아 시스템의 설정이 바뀔 때마다 다시 불린다. 그래서 값이 아니라 지금 값을 읽는 함수를 넘긴다.
+        val isDark = { _: Resources -> windowIsDark == true }
+        enableEdgeToEdge(
+            SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT, isDark),
+            SystemBarStyle.auto(LightBarScrim, DarkBarScrim, isDark),
+        )
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -268,7 +268,7 @@ private fun MonthBar(
     val month = calendar.month
     val thisMonth = YearMonth.from(today)
     var choosing by rememberSaveable { mutableStateOf(false) }
-    // 모드를 고르면 화면이 다시 만들어지므로, 창이 그대로 떠 있으려면 기억해 두어야 한다.
+    // 다른 까닭으로 화면이 다시 만들어져도 창이 그대로 떠 있게 기억해 둔다.
     var choosingTheme by rememberSaveable { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     if (isLeaving()) {

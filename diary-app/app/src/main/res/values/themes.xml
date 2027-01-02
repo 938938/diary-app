@@ -6,4 +6,8 @@
         <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
         <item name="android:windowDisablePreview">@bool/hide_start_screen</item>
     </style>
+
+    <!-- 앱이 켜진 뒤에 화면에 입힌다. 시스템이 띄우는 글자 메뉴가 이 밝기를 따른다. 밤 자원을 두지 않아 고른 모드로만 정해진다. -->
+    <style name="Theme.Diary.Light" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Diary.Dark" parent="android:Theme.Material.NoActionBar" />
 </resources>

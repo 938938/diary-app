@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.toArgb
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /** 기대값은 docs/design.md 1.8의 표에서 옮겼다. 안드로이드 없이 JVM에서 실행한다. */
 class DiaryColorsTest {
@@ -68,6 +69,58 @@ class DiaryColorsTest {
             }
             assertReadable("$mode 채움 위의 글자", colors.onPrimary, colors.primary)
         }
+    }
+
+    @Test
+    fun `바로 입력칸의 안내 글자는 보조 글자보다 연하고 배경과 3 이상 차이 난다`() {
+        assertHex("#8C8C8C", LightHint)
+        assertHex("#7F7F7F", DarkHint)
+        for ((mode, hint) in mapOf("밝은 모드" to LightHint, "어두운 모드" to DarkHint)) {
+            val colors = modes.getValue(mode)
+            val ratio = contrast(hint, colors.background)
+            println("%s 안내 글자: %.1f".format(mode, ratio))
+            assertTrue("$mode 명암비 $ratio", ratio >= 3)
+            assertTrue("$mode 보조 글자보다 연하지 않다", ratio < contrast(colors.onSurfaceVariant, colors.background))
+        }
+    }
+
+    /** 기대값은 1.0의 모든 역할이다. 안내 글자를 연하게 하면서 다른 색이 함께 바뀌면 안 된다. */
+    @Test
+    fun `모든 역할의 색이 1_0과 같다`() {
+        fun expected(
+            background: String, container: String, text: String, secondary: String, divider: String, border: String,
+            fill: String, onFill: String, selected: String, accent: String, red: String,
+        ) = listOf(
+            background to "background surface surfaceBright surfaceDim surfaceContainerLowest surfaceTint",
+            container to "surfaceVariant surfaceContainer surfaceContainerLow surfaceContainerHigh surfaceContainerHighest",
+            text to "onBackground onSurface onPrimaryContainer onSecondaryContainer onTertiaryContainer onErrorContainer " +
+                "onPrimaryFixed onPrimaryFixedVariant onSecondaryFixed onSecondaryFixedVariant onTertiaryFixed onTertiaryFixedVariant",
+            secondary to "onSurfaceVariant", divider to "outlineVariant", border to "outline",
+            fill to "primary secondary inverseSurface",
+            onFill to "onPrimary onSecondary onTertiary onError inverseOnSurface inversePrimary",
+            selected to "primaryContainer secondaryContainer tertiaryContainer errorContainer primaryFixed primaryFixedDim " +
+                "secondaryFixed secondaryFixedDim tertiaryFixed tertiaryFixedDim",
+            accent to "tertiary", red to "error", "#000000" to "scrim",
+        ).flatMap { (hex, roles) -> roles.split(" ").map { it to hex } }.toMap().toSortedMap()
+        val light = expected(
+            "#FFFFFF", "#F5F5F5", "#1A1A1A", "#595959", "#D9D9D9", "#767676", "#1A1A1A", "#FFFFFF", "#D9D9D9", "#2A6F73", "#B23A3A",
+        )
+        val dark = expected(
+            "#121212", "#1E1E1E", "#EDEDED", "#B3B3B3", "#3A3A3A", "#8C8C8C", "#EDEDED", "#121212", "#4A4A4A", "#7FBFC2", "#E8918B",
+        )
+        for ((colors, roles) in listOf(LightColors to light, DarkColors to dark)) {
+            assertEquals(roles, colors.roles().mapValues { it.value.hex() }.toSortedMap())
+        }
+        assertHex("#8C8C8C", LightDisabledText)
+        assertHex("#6E6E6E", DarkDisabledText)
+    }
+
+    @Test
+    fun `연한 색은 메인의 안내 글자에만 쓴다`() {
+        val used = File("src/main/java").walk().filter { it.extension == "kt" }.flatMap { file ->
+            file.readLines().filter { "LocalHintColor" in it && !it.startsWith("import") }.map { file.name to it.trim() }
+        }.filter { it.first != "Theme.kt" }.toList()
+        assertEquals(listOf("QuickInputView.kt" to "color = LocalHintColor.current,"), used)
     }
 
     private fun assertReadable(what: String, text: Color, background: Color) {

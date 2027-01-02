@@ -1,6 +1,5 @@
 package com.localdiary.app.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.ColorScheme
@@ -9,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 
 // 앱의 색 값은 이 파일에만 적는다. 이름과 값은 docs/design.md 1.8, 역할 배정은 4.6을 따른다.
 
@@ -46,12 +46,26 @@ internal val DarkDisabledText = Color(0xFF6E6E6E)
 /** 누를 수 없는 버튼의 글자. 맞는 Material 역할이 없어 따로 둔다. */
 val LocalDisabledTextColor = staticCompositionLocalOf { LightDisabledText }
 
+internal val LightHint = Color(0xFF8C8C8C)
+internal val DarkHint = Color(0xFF7F7F7F)
+
+/** 바로 입력칸의 안내 글자(R29). 다른 안내 문구까지 연해지지 않도록 보조 글자와 따로 둔다. */
+val LocalHintColor = staticCompositionLocalOf { LightHint }
+
+/** 내비게이션 막대 뒤의 반투명 색. `enableEdgeToEdge`의 기본값과 같다. 안드로이드 9 이하에서만 쓰인다. */
+internal val LightBarScrim = Color(0xE6FFFFFF).toArgb()
+internal val DarkBarScrim = Color(0x801B1B1B).toArgb()
+
+internal fun diaryColors(darkTheme: Boolean) = if (darkTheme) DarkColors else LightColors
+
+/** [darkTheme]은 [isDark]로 정한다. 창에 딸린 것도 같은 값을 쓴다. */
 @Composable
-fun DiaryTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val colors = if (darkTheme) DarkColors else LightColors
+fun DiaryTheme(darkTheme: Boolean, content: @Composable () -> Unit) {
+    val colors = diaryColors(darkTheme)
     MaterialTheme(colorScheme = colors) {
         CompositionLocalProvider(
             LocalDisabledTextColor provides if (darkTheme) DarkDisabledText else LightDisabledText,
+            LocalHintColor provides if (darkTheme) DarkHint else LightHint,
             LocalTextSelectionColors provides TextSelectionColors(
                 handleColor = colors.onSurface,
                 backgroundColor = colors.primaryContainer,

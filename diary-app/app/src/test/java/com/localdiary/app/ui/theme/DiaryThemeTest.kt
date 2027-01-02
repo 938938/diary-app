@@ -1,5 +1,6 @@
 package com.localdiary.app.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.ColorScheme
@@ -29,7 +30,7 @@ class DiaryThemeTest {
 
     private fun readTheme() {
         compose.setContent {
-            DiaryTheme {
+            DiaryTheme(isSystemInDarkTheme()) {
                 colors = MaterialTheme.colorScheme
                 selection = LocalTextSelectionColors.current
             }
