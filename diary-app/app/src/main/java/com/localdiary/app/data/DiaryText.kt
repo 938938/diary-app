@@ -47,4 +47,7 @@ fun hasDiaryText(text: CharSequence): Boolean {
     return false
 }
 
+/** 글이 있는 첫 줄. 한 줄만 보여줄 때 앞의 빈칸에 밀려 글이 안 보이지 않도록 앞뒤 공백은 뗀다. */
+fun firstWrittenLine(text: String): String = text.lineSequence().firstOrNull(::hasDiaryText).orEmpty().trim()
+
 private fun Char.isLeadingMark() = this == '\uFEFF' || this == '\uFFFE'

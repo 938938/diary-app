@@ -4,6 +4,7 @@ import android.content.res.Resources
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -20,8 +21,10 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,6 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -242,15 +246,35 @@ fun QuietMessage(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** 목록에서 누르면 열리는 일기 하나. [line]이면 위의 일기와 나누는 선을 긋는다. */
+/**
+ * 목록에서 누르면 열리는 일기 하나. [line]이면 위의 일기와 나누는 선을 긋는다.
+ * [onLongClick]이 있으면 길게 누를 수도 있고, 화면 읽기 기능이 그 동작을 [longClickLabel]로 읽는다.
+ */
 @Composable
-fun EntryRow(line: Boolean, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun EntryRow(
+    line: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    longClickLabel: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column {
         if (line) HorizontalDivider(Modifier.padding(horizontal = SIDE))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
+                .then(
+                    if (onLongClick == null) {
+                        Modifier.clickable(onClick = onClick)
+                    } else {
+                        // 진동도 여기서 낸다. 따로 부르면 두 번 울린다.
+                        Modifier.combinedClickable(
+                            onLongClickLabel = longClickLabel,
+                            onLongClick = onLongClick,
+                            onClick = onClick,
+                        )
+                    },
+                )
                 .padding(horizontal = SIDE, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             content = content,
@@ -258,13 +282,35 @@ fun EntryRow(line: Boolean, onClick: () -> Unit, content: @Composable ColumnScop
     }
 }
 
-/** 일기나 쓰던 글을 없애기 전에 묻는 창. 남기는 버튼을 채우고, 없애는 버튼은 빨간 글자로 둔다(설계 1.8). */
+/**
+ * 일기나 쓰던 글을 없애기 전에 묻는 창. 남기는 버튼을 채우고, 없애는 버튼은 빨간 글자로 둔다(설계 1.8).
+ * [preview]는 무엇을 없애는지 알아보도록 질문 위에 한 줄로 보여줄 글이다.
+ */
 @Composable
-fun LoseTextDialog(question: String, keep: String, lose: String, onKeep: () -> Unit, onLose: () -> Unit) {
+fun LoseTextDialog(
+    question: String,
+    keep: String,
+    lose: String,
+    onKeep: () -> Unit,
+    onLose: () -> Unit,
+    preview: String? = null,
+) {
     AlertDialog(
         onDismissRequest = onKeep,
         text = {
-            Text(question, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+            // 화면이 낮고 글자가 크면 질문이 창보다 길다.
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(16.dp)) {
+                if (preview != null) {
+                    Text(
+                        preview,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+                Text(question, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+            }
         },
         confirmButton = { Button(onClick = onKeep, elevation = null) { Text(keep) } },
         dismissButton = { DiaryTextButton(lose, onLose, color = MaterialTheme.colorScheme.error) },

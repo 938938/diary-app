@@ -12,6 +12,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.localdiary.app.R
 import com.localdiary.app.data.DamageNotice
 import com.localdiary.app.data.DiaryStore
 import com.localdiary.app.data.DiaryTime
@@ -60,7 +61,7 @@ class HomeViewModel(
     private val time: DiaryTime,
     private val salvage: Salvage,
     private val theme: ThemeChoice,
-    notices: Notices,
+    private val notices: Notices,
 ) : ViewModel() {
     private val saved: Bundle? = handle[SAVED]
 
@@ -95,6 +96,13 @@ class HomeViewModel(
     /** 검색 결과에서 날짜로 왔고, 뒤로 가면 그 검색으로 돌아간다(R31). 거짓이 되면 보관한 검색 화면을 지운다. */
     var returnToSearch by mutableStateOf(saved?.getBoolean(RETURN_TO_SEARCH) ?: false)
         private set
+
+    /** 목록에서 길게 눌러 지울지 묻고 있는 일기의 uid(R33). 목록의 자리로 기억하면 그사이 차례가 바뀌었을 때 다른 일기를 지운다. */
+    var askDelete by mutableStateOf(saved?.getString(ASK_DELETE))
+        private set
+
+    /** 지우는 중인 일기. 앞의 DB 작업을 기다리는 동안 목록에 남아 있어도 다시 묻지 않는다. */
+    private val deleting = mutableSetOf<String>()
 
     /** 화면이 가려질 때의 날짜. 다시 보일 때 오늘과 비교한다. */
     private var leftOn: LocalDate? = saved?.getString(LEFT_ON)?.let(LocalDate::parse)
@@ -155,6 +163,7 @@ class HomeViewModel(
                 putString(LEFT_ON, leftOn?.toString())
                 putString(INPUT_UID, input.uid)
                 putBoolean(RETURN_TO_SEARCH, returnToSearch)
+                putString(ASK_DELETE, askDelete)
             }
         }
     }
@@ -231,6 +240,32 @@ class HomeViewModel(
     /** `[넓게 쓰기]`. 저장하지 않고 쓰던 글 그대로 쓰기 화면으로 이어진다. */
     fun widenInput() = launchNow { input.handOver { opening = Opening(Routes.continueNew(it.uid, it.date)) } }
 
+    /**
+     * [date]의 목록에서 일기를 길게 눌렀다. 메인을 떠나지 않으므로 입력칸의 글은 저장하지 않고 그대로 둔다(D45).
+     * 이미 묻고 있거나(두 손가락으로 두 일기를 눌렀을 때), 다른 화면을 여는 중이거나, 날짜가 아직 옮겨 가는 중이면 무시한다.
+     */
+    fun askToDelete(date: LocalDate, uid: String) {
+        if (askDelete != null || opening != null || uid in deleting) return
+        if (date == selected.value && swipe.offset == 0f) askDelete = uid
+    }
+
+    /** 지우지 않고 창을 닫는다. */
+    fun keepEntry() {
+        askDelete = null
+    }
+
+    /** 묻고 있는 일기가 [uid]일 때만 휴지통으로 옮긴다. 잇달아 눌러도 한 번만 한다. 화면이 닫혀도 끝까지 하고 결과를 알린다. */
+    fun delete(uid: String) {
+        if (askDelete != uid) return
+        askDelete = null
+        deleting += uid
+        store.scope.launch {
+            val done = store.moveToTrash(uid)
+            deleting -= uid
+            if (done) notices.info(R.string.moved_to_trash) else notices.failed(R.string.delete_failed)
+        }
+    }
+
     fun onOpened() {
         opening = null
         input.onLeft()
@@ -238,7 +273,10 @@ class HomeViewModel(
 
     /** [afterInput]을 거친 뒤에만 부른다. 달력은 그 달을, 아래쪽은 그날의 일기를 보여준다. */
     private fun show(date: LocalDate) {
-        if (date != selected.value) moves++
+        if (date != selected.value) {
+            moves++
+            keepEntry()
+        }
         _selected.value = date
         calendar.moveTo(YearMonth.from(date))
         swipe.moveTo(date)
@@ -268,6 +306,8 @@ class HomeViewModel(
             launchNow {
                 afterInput {
                     show(today.value)
+                    // 내일 날짜를 미리 보고 있었으면 날짜가 그대로다.
+                    keepEntry()
                     forgetSearch()
                 }
             }
@@ -294,6 +334,7 @@ class HomeViewModel(
         private const val LEFT_ON = "left_on"
         private const val INPUT_UID = "input_uid"
         private const val RETURN_TO_SEARCH = "return_to_search"
+        private const val ASK_DELETE = "ask_delete"
 
         val Factory = viewModelFactory {
             initializer {

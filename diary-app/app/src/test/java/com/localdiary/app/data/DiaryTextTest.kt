@@ -53,6 +53,14 @@ class DiaryTextTest {
             assertEquals(text.map { it.code }.toString(), normalizeDiaryText(text).isNotBlank(), hasDiaryText(text))
         }
     }
+
+    @Test
+    fun `한 줄만 보여줄 때는 글이 있는 첫 줄을 고른다`() {
+        assertEquals("첫 줄", firstWrittenLine("첫 줄\n둘째 줄"))
+        assertEquals("글", firstWrittenLine("\n \t\n\u3000\n  글  \n다음"))
+        assertEquals("\uD83C\uDF19", firstWrittenLine("\n\uD83C\uDF19"))
+        assertEquals("", firstWrittenLine(" \n\n"))
+    }
 }
 
 class DiaryTimeTest {

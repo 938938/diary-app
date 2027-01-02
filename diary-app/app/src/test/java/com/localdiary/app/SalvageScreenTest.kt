@@ -9,8 +9,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import com.localdiary.app.data.BackupState
 import com.localdiary.app.data.DamageGuard
@@ -156,6 +158,31 @@ class SalvageScreenTest : HomeScreenTest() {
         val inFile = mutableListOf<String>()
         readBackup(app.backupFiles.contents.getValue(backup).inputStream()) { inFile += it.content }
         assertEquals(setOf("꺼낸 일기", "그 사이에 쓴 일기"), inFile.toSet())
+    }
+
+    @Test
+    fun `지울지 묻는 창이 떠 있으면 답한 뒤에 결과를 알린다`() {
+        keep { write("꺼낸 일기") }
+        app.onSalvage = { if (it == SalvageStep.COPYING) gate.await() }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitUntil { app.salvage.isWorking }
+            passTime(Salvage.WAIT_MILLIS)
+            waitForHome()
+            click("확인")
+            waitUntil { !exists(WORKING) }
+            writeEntry("그 사이에 쓴 일기")
+            compose.waitForIdle()
+            compose.onNodeWithText("그 사이에 쓴 일기").performTouchInput { longClick() }
+            waitForText("그대로 두기")
+            gate.complete(Unit)
+            await { app.salvage.await() }
+            waitUntil { app.salvage.notice.value is DamageNotice.Done }
+            compose.waitForIdle()
+            assertTrue(exists("그대로 두기") && !exists(done("일기 1개", LOOK)))
+            click("그대로 두기")
+            waitForText(done("일기 1개", LOOK))
+            assertFalse(exists("그대로 두기"))
+        }
     }
 
     @Test

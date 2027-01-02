@@ -79,11 +79,13 @@ import com.localdiary.app.R
 import com.localdiary.app.data.DamageNotice
 import com.localdiary.app.data.Entry
 import com.localdiary.app.data.ThemeMode
+import com.localdiary.app.data.firstWrittenLine
 import com.localdiary.app.ui.DiaryIconButton
 import com.localdiary.app.ui.DiaryScreen
 import com.localdiary.app.ui.DiaryTextButton
 import com.localdiary.app.ui.DropdownLabel
 import com.localdiary.app.ui.EntryRow
+import com.localdiary.app.ui.LoseTextDialog
 import com.localdiary.app.ui.PREVIEW_LINES
 import com.localdiary.app.ui.QuietMessage
 import com.localdiary.app.ui.Routes
@@ -127,7 +129,9 @@ fun HomeScreen(
     OpenWhenReady(viewModel, onOpen)
     InputEffects(input, onBack = viewModel::saveInput)
 
-    damage?.takeIf { !isLeaving() && viewModel.opening == null }?.let { notice ->
+    DeleteDialog(viewModel, days[selected], isLeaving)
+    // 창 두 개가 겹치지 않도록 지울지 답한 뒤에 알린다.
+    damage?.takeIf { !isLeaving() && viewModel.opening == null && viewModel.askDelete == null }?.let { notice ->
         DamageDialog(
             notice,
             onRead = { viewModel.onDamageNoticeRead(notice) },
@@ -233,6 +237,7 @@ fun HomeScreen(
                             bottom = PaddingValues(bottom = bottom),
                             input = input.takeIf { date == viewModel.swipe.date },
                             onRead = { viewModel.open(Routes.read(it)) },
+                            onAskDelete = { if (!isLeaving()) viewModel.askToDelete(date, it) },
                         )
                     }
                 }
@@ -381,6 +386,28 @@ private fun BackupNotice(onClick: () -> Unit) {
     }
 }
 
+/**
+ * 목록에서 길게 누른 일기를 지울지 묻는 창(R33). [day]는 선택한 날짜의 일기이고, 아직 읽는 중이면 `null`이라 기다린다.
+ * 그 일기가 목록에서 없어졌거나 메인을 떠나면 지우지 않고 닫는다. 돌아왔을 때 다시 뜨지 않게 물은 것도 잊는다.
+ */
+@Composable
+private fun DeleteDialog(viewModel: HomeViewModel, day: DayEntries?, isLeaving: () -> Boolean) {
+    val uid = viewModel.askDelete ?: return
+    val entry = day?.entries?.find { it.uid == uid }
+    if (isLeaving() || viewModel.opening != null || (day != null && entry == null)) {
+        SideEffect { viewModel.keepEntry() }
+    } else if (entry != null) {
+        LoseTextDialog(
+            question = stringResource(R.string.delete_question),
+            keep = stringResource(R.string.delete_keep),
+            lose = stringResource(R.string.delete),
+            onKeep = viewModel::keepEntry,
+            onLose = { viewModel.delete(uid) },
+            preview = remember(entry.content) { firstWrittenLine(entry.content) },
+        )
+    }
+}
+
 /** 일기 파일이 망가졌다는 안내와 꺼내 온 일기의 수. 놓치면 일기가 까닭 없이 사라진 것으로 보이므로 버튼을 눌러야만 닫힌다. */
 @Composable
 private fun DamageDialog(notice: DamageNotice, onRead: () -> Unit, onBackup: () -> Unit) {
@@ -454,6 +481,7 @@ private fun EntryList(
     bottom: PaddingValues,
     input: QuickInput?,
     onRead: (uid: String) -> Unit,
+    onAskDelete: (uid: String) -> Unit,
 ) {
     val height = remember { mutableIntStateOf(0) }
     LazyColumn(
@@ -474,14 +502,24 @@ private fun EntryList(
         }
         // 첫 일기 위에는 입력칸의 밑줄이 있다.
         itemsIndexed(day.entries, key = { _, entry -> entry.uid }) { index, entry ->
-            EntryPreview(entry, line = index > 0, onRead)
+            EntryPreview(entry, line = index > 0, onRead, onAskDelete)
         }
     }
 }
 
 @Composable
-private fun EntryPreview(entry: Entry, line: Boolean, onRead: (uid: String) -> Unit) {
-    EntryRow(line, onClick = { onRead(entry.uid) }) {
+private fun EntryPreview(
+    entry: Entry,
+    line: Boolean,
+    onRead: (uid: String) -> Unit,
+    onAskDelete: (uid: String) -> Unit,
+) {
+    EntryRow(
+        line,
+        onClick = { onRead(entry.uid) },
+        onLongClick = { onAskDelete(entry.uid) },
+        longClickLabel = stringResource(R.string.delete),
+    ) {
         Text(
             entry.content,
             modifier = Modifier.fillMaxWidth(),
